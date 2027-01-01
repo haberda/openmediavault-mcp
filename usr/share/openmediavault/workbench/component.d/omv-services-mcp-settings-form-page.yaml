@@ -21,7 +21,7 @@ data:
         hint: _("The server answers at /mcp of this web interface. Apps also need an access key.")
         value: false
       - type: select
-        name: user
+        name: username
         label: _("User for files")
         placeholder: _("Select a user ...")
         hint: _("Files are read and moved with the permissions of this user, and nothing else. Choose the one who owns the files.")

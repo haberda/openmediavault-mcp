@@ -634,8 +634,12 @@ def undone_already(tree, move):
         new = tree.stat(move["dst"][0], move["dst"][1:])
     except FileNotFoundError:
         return same_file(old, move)
-    if move["dir"] or old.st_nlink < 2 or not same_file(old, move) or not same_file(new, move):
+    if move["dir"] or not same_file(old, move) or not same_file(new, move):
         return False
+    if old.st_nlink < 2:
+        time.sleep(1.5)         # mergerfs remembers the number of links for a second
+        if tree.stat(move["src"][0], move["src"][1:]).st_nlink < 2:
+            return False
     fd = tree.open(move["dst"][0], move["dst"][1:-1])
     try:
         os.unlink(move["dst"][-1], dir_fd=fd)

@@ -13,7 +13,7 @@ if ! omv_config_exists "/config/services/mcp"; then
     # A node of its own: OMV can not save an object that also contains lists.
     omv_config_add_node "/config/services/mcp" "settings"
     omv_config_add_key "/config/services/mcp/settings" "enable" "0"
-    omv_config_add_key "/config/services/mcp/settings" "user" ""
+    omv_config_add_key "/config/services/mcp/settings" "username" ""
     omv_config_add_key "/config/services/mcp/settings" "allowhttp" "0"
     omv_config_add_key "/config/services/mcp/settings" "tailscale" "0"
     omv_config_add_key "/config/services/mcp/settings" "logs" "0"

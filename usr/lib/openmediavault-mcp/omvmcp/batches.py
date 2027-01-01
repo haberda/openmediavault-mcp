@@ -280,7 +280,7 @@ def details(batch):
 
 def summary(b, examples=15):
     """The same for the model, which only gets a part of it."""
-    out = ["Batch %s: %d moves. State: %s." % (b["id"], len(b["moves"]), STATES[b["state"]])]
+    out = ["Batch %s: %d moves." % (b["id"], len(b["moves"]))]
     out += [arrow(m) for m in b["moves"][:examples]]
     if len(b["moves"]) > examples:
         out.append("... and %d more moves" % (len(b["moves"]) - examples))

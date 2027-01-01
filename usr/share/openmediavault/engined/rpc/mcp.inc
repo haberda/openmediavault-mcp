@@ -86,10 +86,10 @@ class OMVRpcServiceMcp extends \OMV\Rpc\ServiceAbstract
     public function setSettings($params, $context)
     {
         $this->check($context, $params, "rpc.mcp.setsettings");
-        if ("" !== $params["user"]) {
-            $user = posix_getpwnam($params["user"]);
+        if ("" !== $params["username"]) {
+            $user = posix_getpwnam($params["username"]);
             if (false === $user || $user["uid"] < 1000) {
-                throw new \OMV\Exception("'%s' is not an ordinary user.", $params["user"]);
+                throw new \OMV\Exception("'%s' is not an ordinary user.", $params["username"]);
             }
         }
         $object = $this->db()->get(self::SETTINGS);
@@ -211,7 +211,8 @@ class OMVRpcServiceMcp extends \OMV\Rpc\ServiceAbstract
             json_encode(["nas" => $server], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) .
             "\n\nClaude Code:\n\nclaude mcp add --scope user --transport http nas " . $url .
             " --header \"Authorization: Bearer " . $key . "\"\n\n" .
-            "If the name of the NAS is not found, use its IP address in the link.\n";
+            "If the name of the NAS is not found, use its IP address in the link. If the certificate of the NAS " .
+            "is one it made itself, add it to the trusted certificates of that computer first.\n";
         if (!$ssl) {
             $text .= $settings["allowhttp"]
                 ? "\nWarning: without https, others in your network could read the key and your files.\n"

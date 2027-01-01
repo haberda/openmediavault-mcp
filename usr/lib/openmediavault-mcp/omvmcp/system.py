@@ -33,7 +33,7 @@ class Config:
 
         settings = node.find("settings") if node is not None else None
         self.enable = text(settings, "enable") == "1"
-        self.user = text(settings, "user")
+        self.user = text(settings, "username")
         self.allowhttp = text(settings, "allowhttp") == "1"
         self.tailscale = text(settings, "tailscale") == "1"
         self.logs = text(settings, "logs") == "1"

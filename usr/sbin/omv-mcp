@@ -16,6 +16,7 @@ The other commands are for systemd and for the program itself:
 import json
 import sys
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, "/usr/lib/openmediavault-mcp")
 
 

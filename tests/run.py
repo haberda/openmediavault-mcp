@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
             for n, f, s, e in (("key", 1, 1, ""), ("other", 1, 0, ""), ("statusonly", 0, 1, ""),
                                ("old", 1, 1, "2020-01-01"), ("today", 1, 1, time.strftime("%Y-%m-%d"))))
         with open(system.CONFIG, "w") as f:
-            f.write("<config><services><mcp><settings><enable>%d</enable><user>test</user>%s</settings><folders>%s"
+            f.write("<config><services><mcp><settings><enable>%d</enable><username>test</username>%s</settings><folders>%s"
                     "</folders><tokens>%s</tokens></mcp></services><system><fstab><mntent><uuid>m</uuid><dir>%s</dir>"
                     "</mntent></fstab><shares>%s</shares></system></config>"
                     % (enable, more, folders, tokens, self.disk, shares))

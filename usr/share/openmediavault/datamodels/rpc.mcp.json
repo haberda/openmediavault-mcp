@@ -9,7 +9,7 @@
           "type": "boolean",
           "required": true
         },
-        "user": {
+        "username": {
           "type": "string",
           "maxLength": 32,
           "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]*)?$",
