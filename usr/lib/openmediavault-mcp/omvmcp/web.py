@@ -7,8 +7,10 @@ begin with 'initialize'. Local apps like Strata still use those.
 import base64
 import json
 import os
+import pwd
 import socket
 import socketserver
+import struct
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
@@ -185,6 +187,12 @@ class Handler(BaseHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 32
+    users = ()
+
+    def verify_request(self, request, address):
+        """Only the web server may connect, as it says where a request is from."""
+        uid = struct.unpack("3i", request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+        return uid in self.users
 
     def get_request(self):
         request, _ = super().get_request()
@@ -198,5 +206,6 @@ def main():
     if os.path.exists(SOCKET):
         os.unlink(SOCKET)
     server = Server(SOCKET, Handler)
-    os.chmod(SOCKET, 0o666)     # its folder is only open to the web server
+    server.users = (0, pwd.getpwnam("www-data").pw_uid)
+    os.chmod(SOCKET, 0o666)     # verify_request looks at who connects
     server.serve_forever()

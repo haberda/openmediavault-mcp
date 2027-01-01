@@ -93,11 +93,14 @@ def nas_status(call):
     def disks():
         lines = []
         for d in rpc("Smart", "getList", {"start": 0, "limit": None, "sortfield": None, "sortdir": None})["data"]:
-            state = d.get("overallstatus")
-            lines.append("%s %s: %s%s" % (
-                d["devicename"], d.get("model") or "", "asleep or unknown" if not state else
-                "good" if state == "GOOD" else "PROBLEM (%s)" % state,
-                ", %s" % d["temperature"] if d.get("temperature") else ""))
+            state, warm = d.get("overallstatus"), str(d.get("temperature") or "0")
+            if state == "BAD_STATUS" and warm == "0":
+                # OMV says the same for a disk that failed and one without SMART.
+                health = "no health data, or it failed (BAD_STATUS)"
+            else:
+                health = "asleep or unknown" if not state else "good" if state == "GOOD" else "PROBLEM (%s)" % state
+            lines.append("%s %s: %s%s" % (d["devicename"], d.get("model") or "", health,
+                                          ", %s °C" % warm if warm != "0" else ""))
         return lines
 
     def services():

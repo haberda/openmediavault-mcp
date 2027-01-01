@@ -14,9 +14,7 @@ Group=omv-mcp
 Restart=on-failure
 RestartSec=5
 RuntimeDirectory=openmediavault-mcp
-RuntimeDirectoryMode=0750
-# Only the web server may enter the folder of the socket.
-ExecStartPre=+/usr/bin/chgrp www-data /run/openmediavault-mcp
+RuntimeDirectoryMode=0755
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

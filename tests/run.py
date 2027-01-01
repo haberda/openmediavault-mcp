@@ -569,8 +569,9 @@ class Status(Base):
                                "rebootRequired": True, "configDirty": False},
             "enumerateMountedFilesystems": [{"mountpoint": "/srv/a", "comment": "", "label": "data", "type": "btrfs",
                                              "size": "1000", "available": "50", "usagewarnthreshold": 85}],
-            "getList": {"data": [{"devicename": "sda", "model": "X", "overallstatus": "BAD_SECTOR", "temperature": "30°C"},
-                                 {"devicename": "sdb", "model": "Y", "overallstatus": False}]}}
+            "getList": {"data": [{"devicename": "sda", "model": "X", "overallstatus": "BAD_SECTOR", "temperature": "30"},
+                                 {"devicename": "sdb", "model": "Y", "overallstatus": False},
+                                 {"devicename": "sdc", "model": "Z", "overallstatus": "BAD_STATUS", "temperature": "0"}]}}
 
         def rpc(service, method, params=None):
             if method == "getStatus":
@@ -581,7 +582,8 @@ class Status(Base):
             text = tools.nas_status(self.call)
         finally:
             tools.rpc = old
-        for part in ("up 1 days 1 hours", "a restart is needed", "95% used", "NEARLY FULL", "PROBLEM (BAD_SECTOR)",
+        for part in ("up 1 days 1 hours", "a restart is needed", "95% used", "NEARLY FULL", "PROBLEM (BAD_SECTOR), 30 °C",
+                     "sdc Z: no health data, or it failed (BAD_STATUS)",
                      "asleep", "could not be read (broken)"):
             self.assertIn(part, text)
 
@@ -593,7 +595,9 @@ class Http(Base):
         super().setUp()
         tools.guard = tools.Guard()
         tools.SOCKET, web.SOCKET = self.dir + "/helper", self.dir + "/web"
-        for server in (tools.Server(tools.SOCKET, tools.Handler), web.Server(web.SOCKET, web.Handler)):
+        self.web = web.Server(web.SOCKET, web.Handler)
+        self.web.users = (os.geteuid(),)
+        for server in (tools.Server(tools.SOCKET, tools.Handler), self.web):
             threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
@@ -648,6 +652,11 @@ class Http(Base):
                           (self.new("tools/list", meta=False, MCP_Protocol_Version="2030-01-01"), (400, -32022)),
                           (self.new("initialize"), (404, -32601)), (self.new("x"), (404, -32601))):
             self.assertEqual((got[0], got[1]["error"]["code"]), want)
+
+    def test_only_the_web_server(self):
+        self.web.users = (os.geteuid() + 1,)
+        with self.assertRaises((http.client.RemoteDisconnected, ConnectionError)):
+            self.send({"jsonrpc": "2.0", "id": 1, "method": "ping"})
 
     def test_refused(self):
         ok = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
