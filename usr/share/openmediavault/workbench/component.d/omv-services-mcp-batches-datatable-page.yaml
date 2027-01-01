@@ -30,6 +30,7 @@ data:
       - name: _("Created")
         prop: created
         flexGrow: 2
+        minWidth: 170
         sortable: true
         cellTemplateName: localeDateTime
       - name: _("Batch")
@@ -45,15 +46,18 @@ data:
       - name: _("Moves")
         prop: moves
         flexGrow: 1
+        minWidth: 85
         sortable: true
       - name: _("Size")
         prop: size
         flexGrow: 1
+        minWidth: 90
         sortable: true
         cellTemplateName: binaryUnit
-      - name: _("Not possible")
+      - name: _("Left out")
         prop: problems
         flexGrow: 1
+        minWidth: 95
         sortable: true
       - name: _("Status")
         prop: state
@@ -115,7 +119,7 @@ data:
                 prop: canrun
         confirmationDialogConfig:
           template: confirmation
-          message: _("Move {{ _selected[0].moves }} files or folders? Show all moves lists them. You can undo this later.")
+          message: _("Move {{ _selected[0].moves }} files or folders? The details button lists them all. You can undo this later.")
         execute:
           type: taskDialog
           taskDialog:

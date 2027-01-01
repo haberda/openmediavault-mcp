@@ -178,7 +178,7 @@ def activity(most=500):
             out.append(dict(json.loads(line), id=n))
         except ValueError:
             pass
-    return out
+    return out[::-1]
 
 
 def snapraid_busy():

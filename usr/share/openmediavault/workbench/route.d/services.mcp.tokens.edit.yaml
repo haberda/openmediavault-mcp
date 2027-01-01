@@ -9,3 +9,4 @@ data:
   title: _("Edit")
   component: omv-services-mcp-token-form-page
   editing: true
+  notificationTitle: _("Updated the access key.")

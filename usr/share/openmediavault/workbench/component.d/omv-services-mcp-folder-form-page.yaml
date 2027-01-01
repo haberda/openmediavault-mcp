@@ -30,10 +30,10 @@ data:
         value: names
         store:
           data:
-            - [names, _("Names only: list files, sizes and dates")]
-            - [read, _("Read: also read text files")]
-            - [organize, _("Organize: also move and rename")]
-        hint: _("Nothing is ever deleted or overwritten.")
+            - [names, _("Names only")]
+            - [read, _("Read")]
+            - [organize, _("Organize")]
+        hint: _("Names only shows names, sizes and dates. Read also opens text files. Organize also moves and renames, and never deletes or overwrites anything.")
       - type: checkbox
         name: auto
         label: _("Move without approval")

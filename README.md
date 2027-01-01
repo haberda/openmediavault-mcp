@@ -36,7 +36,7 @@ Then ask, for example: *Sort the photos in Photos/Inbox into folders by year and
 - The file tools run as the user you chose, never as root, and have only that user's permissions.
 - Connections are only accepted from the local network, and from Tailscale if you allow it. Do not publish `/mcp` through a
   reverse proxy or Tailscale Funnel: such requests are refused.
-- While SnapRAID syncs, scrubs or repairs, batches wait.
+- While SnapRAID syncs, scrubs or repairs, no batch can be started, and one that is running stops. You can undo it then.
 - A model reads the names and contents of your files. If a file contains instructions, the model may follow them. This is
   why moves need your approval by default. With a cloud model, what it reads leaves your network.
 

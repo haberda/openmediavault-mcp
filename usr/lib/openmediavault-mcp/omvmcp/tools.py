@@ -435,7 +435,7 @@ def answer(request):
         ok, text = False, "This did not work because of an internal error. Details are in the system log of the NAS."
     if len(text) > ANSWER:
         text = text[:ANSWER] + "\n[The rest was cut off.]"
-    system.log(call.who, name, json.dumps(request["args"], ensure_ascii=False) if ok else text, ok)
+    system.log(call.who, name, (json.dumps(request["args"], ensure_ascii=False) if request["args"] else "") if ok else text, ok)
     return {"status": 200, "ok": ok, "text": text}
 
 

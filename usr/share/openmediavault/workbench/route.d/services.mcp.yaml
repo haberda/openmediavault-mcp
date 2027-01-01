@@ -7,3 +7,4 @@ type: route
 data:
   url: "/services/mcp"
   title: _("MCP Server")
+  component: omv-services-mcp-navigation-page

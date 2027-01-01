@@ -15,7 +15,7 @@ data:
     selectionType: none
     sorters:
       - dir: desc
-        prop: id
+        prop: time
     store:
       proxy:
         service: Mcp
@@ -25,6 +25,7 @@ data:
       - name: _("Time")
         prop: time
         flexGrow: 2
+        minWidth: 170
         sortable: true
         cellTemplateName: localeDateTime
       - name: _("From")

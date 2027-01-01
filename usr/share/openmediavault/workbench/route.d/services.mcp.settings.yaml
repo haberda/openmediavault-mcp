@@ -8,3 +8,5 @@ data:
   url: "/services/mcp/settings"
   title: _("Settings")
   component: omv-services-mcp-settings-form-page
+  editing: true
+  notificationTitle: _("Updated the MCP server settings.")

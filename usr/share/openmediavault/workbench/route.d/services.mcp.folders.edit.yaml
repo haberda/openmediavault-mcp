@@ -9,3 +9,4 @@ data:
   title: _("Edit")
   component: omv-services-mcp-folder-form-page
   editing: true
+  notificationTitle: _("Updated the folder.")

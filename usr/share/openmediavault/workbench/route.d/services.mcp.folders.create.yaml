@@ -8,3 +8,4 @@ data:
   url: "/services/mcp/folders/create"
   title: _("Add")
   component: omv-services-mcp-folder-form-page
+  notificationTitle: _("Added the folder.")

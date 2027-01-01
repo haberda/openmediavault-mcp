@@ -8,3 +8,4 @@ data:
   url: "/services/mcp/tokens/create"
   title: _("Create")
   component: omv-services-mcp-token-form-page
+  notificationTitle: _("Added the access key. Select it and press Create key.")
