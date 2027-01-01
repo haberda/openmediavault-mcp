@@ -436,8 +436,9 @@ class Races(Base):
                     threads = [threading.Thread(target=work, args=(w,)) for w in "ab"]
                     [t.start() for t in threads]
                     [t.join() for t in threads]
-                    left = sorted(self.read("Docs/" + f) for f in os.listdir(fd))
                     os.close(fd)
+                    # Not with fd: overlayfs, as in a container, lists what was there before.
+                    left = sorted(self.read("Docs/" + f) for f in os.listdir(self.disk + "/Docs"))
                     self.assertEqual(left, ["a", "b"], (mode, results))
                     self.assertEqual(len(results), 1)
                     for f in os.listdir(self.disk + "/Docs"):
