@@ -13,8 +13,8 @@ import subprocess
 import threading
 import time
 
-from . import batches, files, system
-from .files import Refused, shown, size_text
+from . import batches, system
+from .files import Refused, size_text
 
 SOCKET = "/run/openmediavault-mcp-helper/helper.sock"
 ANSWER = 16000              # characters; Strata cuts at 20000

@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from . import files, system
+from . import system
 from .files import Refused, shown
 
 KEEP_DAYS = 90
