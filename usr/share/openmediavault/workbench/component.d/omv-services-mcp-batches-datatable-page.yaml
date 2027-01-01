@@ -1,0 +1,182 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-batches-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 10000
+    hasSearchField: true
+    stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e30
+    rowId: uuid
+    selectionType: single
+    hints:
+      - type: info
+        text: _("Moves that an app has prepared wait here for you. Nothing is moved before you approve it, except in folders set to Move without approval.")
+        dismissible: true
+        stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e31
+    sorters:
+      - dir: desc
+        prop: created
+    store:
+      proxy:
+        service: Mcp
+        get:
+          method: getBatchList
+    columns:
+      - name: _("Created")
+        prop: created
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: localeDateTime
+      - name: _("Batch")
+        prop: title
+        flexGrow: 5
+        sortable: true
+        minWidth: 220
+        cellClass: omv-text-wrap
+      - name: _("From")
+        prop: who
+        flexGrow: 2
+        sortable: true
+      - name: _("Moves")
+        prop: moves
+        flexGrow: 1
+        sortable: true
+      - name: _("Size")
+        prop: size
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: binaryUnit
+      - name: _("Not possible")
+        prop: problems
+        flexGrow: 1
+        sortable: true
+      - name: _("Status")
+        prop: state
+        flexGrow: 2
+        sortable: true
+        minWidth: 170
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            waiting:
+              value: _("Waiting for you")
+              class: omv-background-color-pair-orange
+            running:
+              value: _("Running ...")
+              class: omv-background-color-pair-blue
+            undoing:
+              value: _("Undoing ...")
+              class: omv-background-color-pair-blue
+            done:
+              value: _("Done")
+              class: omv-background-color-pair-success
+            partly:
+              value: _("Done, some skipped")
+              class: omv-background-color-pair-orange
+            interrupted:
+              value: _("Interrupted")
+              class: omv-background-color-pair-error
+            rejected:
+              value: _("Rejected")
+              class: omv-background-color-pair-gray
+            expired:
+              value: _("Expired")
+              class: omv-background-color-pair-gray
+            undone:
+              value: _("Undone")
+              class: omv-background-color-pair-gray
+            partlyundone:
+              value: _("Undone, some skipped")
+              class: omv-background-color-pair-orange
+    actions:
+      - type: iconButton
+        icon: mdi:information-outline
+        tooltip: _("Show all moves")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        execute:
+          type: url
+          url: "/services/mcp/batches/details/{{ _selected[0].id }}"
+      - type: iconButton
+        icon: mdi:check
+        tooltip: _("Approve and run")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: truthy
+              arg0:
+                prop: canrun
+        confirmationDialogConfig:
+          template: confirmation
+          message: _("Move {{ _selected[0].moves }} files or folders? Show all moves lists them. You can undo this later.")
+        execute:
+          type: taskDialog
+          taskDialog:
+            config:
+              title: _("Approve and run")
+              startOnInit: true
+              autoScroll: false
+              buttons:
+                start:
+                  hidden: true
+                stop:
+                  hidden: true
+              request:
+                service: Mcp
+                method: runBatch
+                params:
+                  id: "{{ _selected[0].id }}"
+      - type: iconButton
+        icon: mdi:undo-variant
+        tooltip: _("Undo")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: truthy
+              arg0:
+                prop: canundo
+        confirmationDialogConfig:
+          template: confirmation
+          message: _("Move everything in this batch back to where it was? Files that were changed or moved since are left alone.")
+        execute:
+          type: taskDialog
+          taskDialog:
+            config:
+              title: _("Undo")
+              startOnInit: true
+              autoScroll: false
+              buttons:
+                start:
+                  hidden: true
+                stop:
+                  hidden: true
+              request:
+                service: Mcp
+                method: undoBatch
+                params:
+                  id: "{{ _selected[0].id }}"
+      - type: iconButton
+        icon: mdi:close
+        tooltip: _("Reject")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: truthy
+              arg0:
+                prop: canrun
+        execute:
+          type: request
+          request:
+            service: Mcp
+            method: rejectBatch
+            params:
+              id: "{{ _selected[0].id }}"

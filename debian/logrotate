@@ -1,0 +1,8 @@
+/var/log/openmediavault-mcp/activity.log {
+    size 2M
+    rotate 4
+    compress
+    delaycompress
+    missingok
+    notifempty
+}

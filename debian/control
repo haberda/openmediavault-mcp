@@ -1,0 +1,20 @@
+Source: openmediavault-mcp
+Section: net
+Priority: optional
+Maintainer: openmediavault-mcp contributors <haberda@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), python3
+Standards-Version: 4.7.2
+Homepage: https://github.com/haberda/openmediavault-mcp
+Rules-Requires-Root: no
+
+Package: openmediavault-mcp
+Architecture: all
+Depends: openmediavault (>= 8.0), adduser, iproute2, nginx, python3, ${misc:Depends}
+Description: Let local AI apps organize the files of this NAS.
+ An MCP server for the local network. Apps like Strata or Claude Code can list,
+ read, move and rename files in the shared folders you choose, and read the
+ status of the NAS.
+ .
+ Nothing is ever deleted or overwritten. Moves wait for approval in the web
+ interface and can be undone. Every app has its own access key.
+XB-Plugin-Section: services

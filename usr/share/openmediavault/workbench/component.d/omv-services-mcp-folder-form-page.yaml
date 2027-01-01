@@ -1,0 +1,57 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-folder-form-page
+  type: formPage
+  config:
+    request:
+      service: Mcp
+      get:
+        method: getFolder
+        params:
+          uuid: "{{ _routeParams.uuid }}"
+      post:
+        method: setFolder
+    fields:
+      - type: confObjUuid
+      - type: sharedFolderSelect
+        name: sharedfolderref
+        label: _("Shared folder")
+        hint: _("Shared folders inside this one stay hidden unless they are added as well.")
+        validators:
+          required: true
+      - type: select
+        name: level
+        label: _("Allowed")
+        value: names
+        store:
+          data:
+            - [names, _("Names only: list files, sizes and dates")]
+            - [read, _("Read: also read text files")]
+            - [organize, _("Organize: also move and rename")]
+        hint: _("Nothing is ever deleted or overwritten.")
+      - type: checkbox
+        name: auto
+        label: _("Move without approval")
+        hint: _("Run batches at once instead of waiting for you on the Batches page, if all their folders are set to this. They can still be undone.")
+        value: false
+        modifiers:
+          - type: disabled
+            constraint:
+              operator: ne
+              arg0:
+                prop: level
+              arg1: organize
+    buttons:
+      - template: submit
+        execute:
+          type: url
+          url: "/services/mcp/folders"
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/mcp/folders"

@@ -1,0 +1,31 @@
+{
+  "type": "config",
+  "id": "conf.service.mcp.settings",
+  "title": "MCP Server",
+  "queryinfo": {
+    "xpath": "/config/services/mcp/settings",
+    "iterable": false
+  },
+  "properties": {
+    "enable": {
+      "type": "boolean",
+      "default": false
+    },
+    "user": {
+      "type": "string",
+      "default": ""
+    },
+    "allowhttp": {
+      "type": "boolean",
+      "default": false
+    },
+    "tailscale": {
+      "type": "boolean",
+      "default": false
+    },
+    "logs": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

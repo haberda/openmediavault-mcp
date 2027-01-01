@@ -1,0 +1,33 @@
+{
+  "type": "config",
+  "id": "conf.service.mcp.folder",
+  "title": "Folder of the MCP server",
+  "queryinfo": {
+    "xpath": "/config/services/mcp/folders/folder",
+    "iterable": true,
+    "idproperty": "uuid"
+  },
+  "properties": {
+    "uuid": {
+      "type": "string",
+      "format": "uuidv4"
+    },
+    "sharedfolderref": {
+      "type": "string",
+      "format": "uuidv4"
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "names",
+        "read",
+        "organize"
+      ],
+      "default": "names"
+    },
+    "auto": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

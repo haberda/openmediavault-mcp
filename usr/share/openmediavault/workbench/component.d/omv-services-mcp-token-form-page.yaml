@@ -1,0 +1,59 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-token-form-page
+  type: formPage
+  config:
+    request:
+      service: Mcp
+      get:
+        method: getToken
+        params:
+          uuid: "{{ _routeParams.uuid }}"
+      post:
+        method: setToken
+    fields:
+      - type: confObjUuid
+      - type: textInput
+        name: name
+        label: _("Name")
+        hint: _("For example the app and the computer it runs on. Use one key for each app.")
+        value: ""
+        validators:
+          required: true
+          maxLength: 40
+          pattern:
+            pattern: '^[A-Za-z0-9 _.\-]+$'
+            errorData: _("Use letters, digits, spaces, dots, dashes and underscores.")
+      - type: checkbox
+        name: files
+        label: _("Files")
+        hint: _("Use the folders added under Folders.")
+        value: true
+      - type: checkbox
+        name: status
+        label: _("NAS status")
+        hint: _("Read the free space, disk health, services and backup jobs.")
+        value: false
+      - type: textInput
+        name: expires
+        label: _("Last day")
+        hint: _("For example 2027-12-31. Leave it empty if the key should not expire.")
+        value: ""
+        validators:
+          pattern:
+            pattern: '^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$'
+            errorData: _("Enter a date like 2027-12-31.")
+    buttons:
+      - template: submit
+        execute:
+          type: url
+          url: "/services/mcp/tokens"
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/mcp/tokens"

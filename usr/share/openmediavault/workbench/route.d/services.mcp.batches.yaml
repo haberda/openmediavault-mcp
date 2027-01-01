@@ -1,0 +1,10 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: route
+data:
+  url: "/services/mcp/batches"
+  title: _("Batches")
+  component: omv-services-mcp-batches-datatable-page

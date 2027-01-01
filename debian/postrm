@@ -1,0 +1,28 @@
+#!/bin/sh
+
+set -e
+
+case "$1" in
+    purge)
+        dpkg-trigger update-workbench || :
+        if [ -r /usr/share/openmediavault/scripts/helper-functions ]; then
+            . /etc/default/openmediavault
+            . /usr/share/openmediavault/scripts/helper-functions
+            omv_config_delete "/config/services/mcp"
+        fi
+        rm -rf /var/lib/openmediavault-mcp /var/log/openmediavault-mcp
+        if getent passwd omv-mcp >/dev/null; then
+            userdel omv-mcp >/dev/null 2>&1 || :
+        fi
+    ;;
+
+    remove)
+        dpkg-trigger update-workbench || :
+        # The rule for /mcp is a configuration file, which stays until the
+        # package is purged. It only answers that the service is not there.
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0

@@ -1,0 +1,123 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-tokens-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 10000
+    hasSearchField: true
+    stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e20
+    rowId: uuid
+    selectionType: single
+    hints:
+      - type: info
+        text: _("Add an entry for each app, select it, and press Create key. The key is shown together with what to enter in Strata and Claude Code.")
+        dismissible: true
+        stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e21
+    sorters:
+      - dir: asc
+        prop: name
+    store:
+      proxy:
+        service: Mcp
+        get:
+          method: getTokenList
+    columns:
+      - name: _("Name")
+        prop: name
+        flexGrow: 3
+        sortable: true
+      - name: _("Status")
+        prop: state
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            active:
+              value: _("Active")
+              class: omv-background-color-pair-success
+            nokey:
+              value: _("No key yet")
+              class: omv-background-color-pair-gray
+            expired:
+              value: _("Expired")
+              class: omv-background-color-pair-error
+      - name: _("Files")
+        prop: files
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+      - name: _("NAS status")
+        prop: status
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+      - name: _("Last day")
+        prop: expires
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: template
+        cellTemplateConfig: '{{ expires or "-" }}'
+    actions:
+      - type: iconButton
+        icon: add
+        tooltip: _("Add")
+        execute:
+          type: url
+          url: "/services/mcp/tokens/create"
+      - type: iconButton
+        icon: edit
+        tooltip: _("Edit")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        execute:
+          type: url
+          url: "/services/mcp/tokens/edit/{{ _selected[0].uuid }}"
+      - type: iconButton
+        icon: mdi:key-plus
+        tooltip: _("Create key")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        confirmationDialogConfig:
+          template: confirmation
+          message: _("Create a new key for {{ _selected[0].name }}? It is shown once. If there is an older key for it, that one stops working.")
+        execute:
+          type: taskDialog
+          taskDialog:
+            config:
+              title: _("Create key")
+              startOnInit: true
+              autoScroll: false
+              buttons:
+                start:
+                  hidden: true
+                stop:
+                  hidden: true
+              request:
+                service: Mcp
+                method: newKey
+                params:
+                  uuid: "{{ _selected[0].uuid }}"
+      - type: iconButton
+        icon: delete
+        tooltip: _("Delete")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        confirmationDialogConfig:
+          template: confirmation
+          message: _("Do you really want to delete {{ _selected[0].name }}? Apps that use this key can not connect any more.")
+        execute:
+          type: request
+          request:
+            service: Mcp
+            method: deleteToken
+            params:
+              uuid: "{{ _selected[0].uuid }}"

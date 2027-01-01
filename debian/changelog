@@ -1,0 +1,6 @@
+openmediavault-mcp (8.0.0) unstable; urgency=medium
+
+  * First version: list, read, move and rename files in chosen shared folders,
+    with approval and undo in the web interface, and read the NAS status.
+
+ -- openmediavault-mcp contributors <haberda@users.noreply.github.com>  Thu, 31 Dec 2026 20:00:00 -0800

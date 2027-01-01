@@ -1,0 +1,47 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-activity-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 10000
+    hasSearchField: true
+    stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e40
+    rowId: id
+    selectionType: none
+    sorters:
+      - dir: desc
+        prop: id
+    store:
+      proxy:
+        service: Mcp
+        get:
+          method: getActivity
+    columns:
+      - name: _("Time")
+        prop: time
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: localeDateTime
+      - name: _("From")
+        prop: who
+        flexGrow: 2
+        sortable: true
+      - name: _("What")
+        prop: what
+        flexGrow: 2
+        sortable: true
+      - name: _("Details")
+        prop: detail
+        flexGrow: 6
+        sortable: true
+        cellClass: omv-text-wrap
+      - name: _("OK")
+        prop: ok
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon

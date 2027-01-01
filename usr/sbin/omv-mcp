@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+"""The program behind the plugin. The web interface calls it as root:
+
+  omv-mcp batches | details ID | run ID | undo ID | reject ID | activity
+
+The other commands are for systemd and for the program itself:
+
+  omv-mcp web       talks MCP with the network, without any rights
+  omv-mcp helper    runs the tools, as root
+  omv-mcp worker    touches the files, as the user chosen in the settings
+"""
+import json
+import sys
+
+sys.path.insert(0, "/usr/lib/openmediavault-mcp")
+
+
+def main(argv):
+    command, args = (argv + [""])[0], argv[1:]
+    if command == "worker":
+        from omvmcp import files
+        return files.main()
+    if command == "web":
+        from omvmcp import web
+        return web.main()
+    from omvmcp import batches, system, tools
+    if command == "helper":
+        return tools.main()
+    simple = {"batches": lambda: print(json.dumps(batches.rows())),
+              "activity": lambda: print(json.dumps(system.activity()))}
+    with_id = {"details": lambda b: print(batches.details(b)), "reject": batches.reject,
+               "run": lambda b: batches.run(b), "undo": lambda b: batches.run(b, True)}
+    try:
+        if command in simple and not args:
+            simple[command]()
+        elif command in with_id and len(args) == 1:
+            with_id[command](args[0])
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except system.Refused as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,86 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-folders-datatable-page
+  type: datatablePage
+  config:
+    autoReload: 10000
+    hasSearchField: true
+    stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e10
+    rowId: uuid
+    selectionType: single
+    hints:
+      - type: info
+        text: _("Apps only see the shared folders in this list. Nothing is ever deleted or overwritten.")
+        dismissible: true
+        stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e11
+    sorters:
+      - dir: asc
+        prop: name
+    store:
+      proxy:
+        service: Mcp
+        get:
+          method: getFolderList
+    columns:
+      - name: _("Shared folder")
+        prop: name
+        flexGrow: 3
+        sortable: true
+      - name: _("Allowed")
+        prop: level
+        flexGrow: 2
+        sortable: true
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            names:
+              value: _("Names only")
+              class: omv-background-color-pair-gray
+            read:
+              value: _("Read")
+              class: omv-background-color-pair-info
+            organize:
+              value: _("Organize")
+              class: omv-background-color-pair-orange
+      - name: _("Without approval")
+        prop: auto
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+    actions:
+      - type: iconButton
+        icon: add
+        tooltip: _("Add")
+        execute:
+          type: url
+          url: "/services/mcp/folders/create"
+      - type: iconButton
+        icon: edit
+        tooltip: _("Edit")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        execute:
+          type: url
+          url: "/services/mcp/folders/edit/{{ _selected[0].uuid }}"
+      - type: iconButton
+        icon: delete
+        tooltip: _("Remove from the list")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+        confirmationDialogConfig:
+          template: confirmation
+          message: _("Do you really want to hide {{ _selected[0].name }} from the MCP server? The folder itself is not changed.")
+        execute:
+          type: request
+          request:
+            service: Mcp
+            method: deleteFolder
+            params:
+              uuid: "{{ _selected[0].uuid }}"

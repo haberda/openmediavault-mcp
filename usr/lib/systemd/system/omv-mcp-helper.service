@@ -1,0 +1,34 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+[Unit]
+Description=MCP server of openmediavault (tools)
+After=local-fs.target openmediavault-engined.service
+
+[Service]
+ExecStart=/usr/sbin/omv-mcp helper
+Restart=on-failure
+RestartSec=5
+# A batch of moves goes on if the service is restarted.
+KillMode=process
+RuntimeDirectory=openmediavault-mcp-helper
+RuntimeDirectoryMode=0755
+StateDirectory=openmediavault-mcp
+StateDirectoryMode=0700
+LogsDirectory=openmediavault-mcp
+LogsDirectoryMode=0750
+# Root, but only to read the settings and to become the user chosen in them.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN CAP_KILL
+NoNewPrivileges=yes
+ProtectSystem=true
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,66 @@
+# This file is part of openmediavault-mcp.
+#
+# @license   MIT, see /usr/share/doc/openmediavault-mcp/copyright
+# @copyright Copyright (c) 2026 openmediavault-mcp contributors
+version: "1.0"
+type: component
+data:
+  name: omv-services-mcp-settings-form-page
+  type: formPage
+  config:
+    request:
+      service: Mcp
+      get:
+        method: getSettings
+      post:
+        method: setSettings
+    fields:
+      - type: checkbox
+        name: enable
+        label: _("Enabled")
+        hint: _("The server answers at /mcp of this web interface. Apps also need an access key.")
+        value: false
+      - type: select
+        name: user
+        label: _("User for files")
+        placeholder: _("Select a user ...")
+        hint: _("Files are read and moved with the permissions of this user, and nothing else. Choose the one who owns the files.")
+        value: ""
+        valueField: name
+        textField: name
+        store:
+          proxy:
+            service: UserMgmt
+            get:
+              method: enumerateUsers
+              params:
+                detail: basic
+          sorters:
+            - dir: asc
+              prop: name
+      - type: checkbox
+        name: logs
+        label: _("System log")
+        hint: _("Let access keys with NAS status search the system log. Known forms of passwords are removed, but a log can contain other private details.")
+        value: false
+      - type: divider
+        title: _("Network")
+      - type: checkbox
+        name: tailscale
+        label: _("Allow Tailscale")
+        hint: _("Also accept connections from other devices of your Tailscale network. Otherwise only the local network may connect.")
+        value: false
+      - type: checkbox
+        name: allowhttp
+        label: _("Allow connections without SSL")
+        hint: _("Not recommended. Others in your network could read the access key and your files.")
+        value: false
+    buttons:
+      - template: submit
+        execute:
+          type: url
+          url: "/services/mcp"
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/mcp"

@@ -1,0 +1,42 @@
+#!/bin/sh
+
+set -e
+
+. /etc/default/openmediavault
+. /usr/share/openmediavault/scripts/helper-functions
+
+# Load the new rule for /mcp, unless the web server has other problems.
+reload_nginx() {
+    if [ -d /run/systemd/system ] && nginx -t >/dev/null 2>&1; then
+        deb-systemd-invoke reload nginx.service || :
+    fi
+}
+
+case "$1" in
+    configure)
+        dpkg-trigger update-workbench
+
+        echo "Updating configuration database ..."
+        omv-confdbadm create "conf.service.mcp.settings"
+
+        if ! getent passwd omv-mcp >/dev/null; then
+            adduser --system --group --no-create-home --home /nonexistent \
+                --shell /usr/sbin/nologin --quiet omv-mcp
+        fi
+        install -d -m 0700 /var/lib/openmediavault-mcp /var/lib/openmediavault-mcp/batches
+        install -d -m 0750 /var/log/openmediavault-mcp
+        reload_nginx
+    ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+
+    *)
+        echo "postinst called with unknown argument" >&2
+        exit 1
+    ;;
+esac
+
+#DEBHELPER#
+
+exit 0
