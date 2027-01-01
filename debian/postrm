@@ -14,6 +14,10 @@ case "$1" in
         if getent passwd omv-mcp >/dev/null; then
             userdel omv-mcp >/dev/null 2>&1 || :
         fi
+        # The rule for /mcp is gone now, the web server still has to notice.
+        if [ -d /run/systemd/system ] && nginx -t >/dev/null 2>&1; then
+            deb-systemd-invoke reload nginx.service >/dev/null 2>&1 || :
+        fi
     ;;
 
     remove)

@@ -27,7 +27,9 @@ Then ask, for example: *Sort the photos in Photos/Inbox into folders by year and
 
 ## What it can not do
 
-- Move files between different disks. That would be a copy and a delete. Folders of one mergerfs pool work.
+- Move files between different disks. That would be a copy and a delete. Folders of one mergerfs pool work,
+  except that a pool with a path preserving create policy (its name starts with `ep`, such as `epmfs`) refuses a move if
+  the new folder is not on the disk of the file. Such files are skipped and stay where they are.
 - Move files changed in the last 10 minutes, hidden files, links, and unfinished downloads.
 - Change the settings of openmediavault.
 
