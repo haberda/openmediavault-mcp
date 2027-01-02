@@ -27,7 +27,7 @@ class OMVRpcServiceMcp extends \OMV\Rpc\ServiceAbstract
     {
         foreach (["getSettings", "setSettings", "getFolderList", "getFolder", "setFolder", "deleteFolder",
             "getTokenList", "getToken", "setToken", "deleteToken", "newKey", "getBatchList", "getBatch",
-            "runBatch", "undoBatch", "rejectBatch", "getActivity"] as $method) {
+            "runBatch", "undoBatch", "rejectBatch", "emptyBatch", "getActivity"] as $method) {
             $this->registerMethod($method);
         }
     }
@@ -124,7 +124,7 @@ class OMVRpcServiceMcp extends \OMV\Rpc\ServiceAbstract
                 throw new \OMV\Exception("This shared folder is in the list already.");
             }
         }
-        $params["auto"] = $params["auto"] && "organize" === $params["level"];
+        $params["auto"] = $params["auto"] && in_array($params["level"], ["organize", "delete"]);
         $object = new \OMV\Config\ConfigObject(self::FOLDER);
         $object->setAssoc($params);
         $this->db()->set($object);
@@ -260,6 +260,14 @@ class OMVRpcServiceMcp extends \OMV\Rpc\ServiceAbstract
     public function undoBatch($params, $context)
     {
         return $this->work("undo", $params, $context);
+    }
+
+    /**
+     * Delete for good what this batch put into the trash.
+     */
+    public function emptyBatch($params, $context)
+    {
+        return $this->work("empty", $params, $context);
     }
 
     public function rejectBatch($params, $context)

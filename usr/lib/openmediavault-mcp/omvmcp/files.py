@@ -2,10 +2,13 @@
 
 It runs as its own process with the rights of the ordinary user chosen in the
 settings, never as root. It gets one JSON request on stdin and answers on
-stdout. It can list, read, move, rename and create folders. Nothing in here
-deletes or overwrites a file:
+stdout. It can list, read, compare, move and rename files, create folders, and
+delete files. Nothing in here overwrites a file:
 
   * a name that exists is never replaced (see move_noreplace)
+  * a file is only deleted by an approved batch of deletions, if it did not
+    change since the preview. A duplicate is compared with the copy that stays
+    once more, byte for byte, right before (see do_delete)
   * every folder on a path is opened one by one without following links, so a
     path can not leave its shared folder, even if folders are swapped meanwhile
 """
@@ -13,6 +16,7 @@ import ctypes
 import datetime
 import errno
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -27,6 +31,9 @@ RECENT = 600                # seconds; younger files may still be written
 PAGE = 100
 READ_CHARS = 8000
 CHUNK = 50                  # moves announced to the journal at once
+BLOCK = 1 << 20
+ENDS = 1 << 16              # of the start and the end, to tell files apart quickly
+TRASH = ".omv-mcp-trash"
 
 SKIP_DIRS = {"#recycle", "$recycle.bin", "@eadir", "lost+found",
              "system volume information"}
@@ -351,6 +358,109 @@ def read_file(tree, path, start=0):
 
 
 # ---------------------------------------------------------------------------
+# Comparing
+# ---------------------------------------------------------------------------
+
+def entry(share, rel, st):
+    return {"path": [share] + rel, "dev": st.st_dev, "ino": st.st_ino, "size": st.st_size,
+            "mtime": st.st_mtime_ns, "ctime": st.st_ctime_ns}
+
+
+def same_size(tree, paths, match="*", seconds=600):
+    """Files that share their size with another one, so may be identical.
+
+    Only files of one filesystem are compared. Otherwise a pool and a disk of
+    this pool would show the same file twice, and both would look deletable.
+    """
+    patterns = [p.strip().lower() for p in match.split(",") if p.strip()] or ["*"]
+    scan, now, seen, groups, recent = Scan(tree, seconds, 5 * SCAN_LIMIT), time.time(), set(), {}, 0
+    for path in paths:
+        share, rel = tree.split(path)
+        for p, st in scan.files(share, rel, True):
+            if st.st_size == 0 or not any(fnmatch.fnmatchcase(p[-1].lower(), pattern) for pattern in patterns):
+                continue
+            if now - st.st_mtime < RECENT:
+                recent += 1
+                continue
+            if (st.st_dev, st.st_ino) in seen:
+                continue        # another name of the same file, which takes no space
+            seen.add((st.st_dev, st.st_ino))
+            groups.setdefault((st.st_dev, st.st_size), []).append(entry(share, p, st))
+    notes = scan.note()
+    if recent:
+        notes.append("%d files changed in the last 10 minutes were left out." % recent)
+    return {"files": [f for g in groups.values() if len(g) > 1 for f in g], "looked": len(seen), "notes": notes}
+
+
+def stat_files(tree, paths):
+    out, notes = [], []
+    for path in paths:
+        try:
+            share, rel = tree.split(path)
+            st = tree.stat(share, rel)
+            if not stat.S_ISREG(st.st_mode):
+                raise Refused("only files have a checksum")
+            out.append(entry(share, rel, st))
+        except Refused as e:
+            notes.append("%s: %s" % (shown(path), e))
+        except OSError as e:
+            notes.append("%s: %s" % (shown(path), why(e)))
+    return {"files": out, "notes": notes}
+
+
+def open_file(tree, share, rel):
+    fd = tree.open(share, rel[:-1])
+    try:
+        return os.fdopen(os.open(rel[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd), "rb",
+                         buffering=0)
+    finally:
+        os.close(fd)
+
+
+def hash_file(tree, f, part, progress):
+    """SHA-256 of a file, or only of its start and end."""
+    def changed(st):
+        return [st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns] != [f[k] for k in
+                                                                          ("ino", "size", "mtime", "ctime")]
+    share, *rel = f["path"]
+    with open_file(tree, share, rel) as file:
+        if changed(os.fstat(file.fileno())):
+            raise Refused("it changed meanwhile")
+        digest = hashlib.sha256()
+        if part:
+            digest.update(file.read(ENDS))
+            file.seek(max(ENDS, f["size"] - ENDS))
+            digest.update(file.read(ENDS))
+        else:
+            while block := file.read(BLOCK):
+                digest.update(block)
+                progress(len(block))
+            os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        if changed(os.fstat(file.fileno())):
+            raise Refused("it changed meanwhile")
+    return digest.hexdigest()
+
+
+def hash_files(tree, files, part, say):
+    """Say the hash of one file after the other. Also says how much was read,
+    which ends this process if nobody listens any more."""
+    unsaid = 0
+
+    def progress(n):
+        nonlocal unsaid
+        unsaid += n
+        if unsaid >= 64 << 20:
+            say({"read": unsaid})
+            unsaid = 0
+    for i, f in enumerate(files):
+        try:
+            say({"i": i, "hash": hash_file(tree, f, part, progress), "read": unsaid})
+        except (Refused, OSError) as e:
+            say({"i": i, "hash": None, "read": unsaid, "error": str(e) if isinstance(e, Refused) else why(e)})
+        unsaid = 0
+
+
+# ---------------------------------------------------------------------------
 # Planning
 # ---------------------------------------------------------------------------
 
@@ -532,6 +642,71 @@ def plan_moves(tree, moves):
     return plan.result()
 
 
+def plan_delete(tree, files):
+    plan, seen = Plan(tree), set()
+    for path in files:
+        try:
+            share, rel = tree.split(path)
+            try:
+                st = tree.stat(share, rel)
+            except OSError as e:
+                raise Refused(why(e))
+            if stat.S_ISDIR(st.st_mode):
+                raise Refused("only files can be deleted, not folders")
+            if not stat.S_ISREG(st.st_mode):
+                raise Refused("links and special files are left alone")
+            if (share, *rel) in seen:
+                continue
+            seen.add((share, *rel))
+            if plan.now - st.st_mtime < RECENT:
+                plan.skip("changed in the last 10 minutes")
+            elif len(plan.moves) >= MOVES_LIMIT:
+                plan.skip("more than %d files, use another batch for these" % MOVES_LIMIT)
+            else:
+                plan.moves.append({"src": [share] + rel, "dir": False, "ino": st.st_ino, "size": st.st_size,
+                                   "mtime": st.st_mtime_ns})
+        except Refused as e:
+            plan.problems.append("%s: %s" % (shown(path), e))
+    return plan.result()
+
+
+def plan_duplicates(tree, groups, keep):
+    """Of each group of identical files, delete all but one. 'keep' says which
+    one stays: the oldest, the newest, or what is in a folder."""
+    plan, folder = Plan(tree), None
+    if keep not in ("oldest", "newest"):
+        share, rel = tree.split(keep)
+        folder = [share] + rel
+    for group in groups:
+        # Of the same age, the one with the shortest path stays.
+        files = sorted(group, key=lambda f: (f["mtime"] * (-1 if keep == "newest" else 1),
+                                             len("/".join(f["path"])), f["path"]))
+        stay = [f for f in files if f["path"][:-1][:len(folder)] == folder] if folder else files[:1]
+        if not stay:
+            plan.skip("no copy is in %s, so all copies stay" % shown(keep))
+            continue
+        for f in files:
+            if f in stay:
+                continue
+            try:
+                tree.check(*split_share(tree, f["path"]))
+            except Refused as e:
+                plan.problems.append("%s: %s" % (shown("/".join(f["path"])), e))
+                continue
+            if len(plan.moves) >= MOVES_LIMIT:
+                plan.skip("more than %d files, use another batch for these" % MOVES_LIMIT)
+                continue
+            plan.moves.append({"src": f["path"], "dir": False, "ino": f["ino"], "size": f["size"],
+                               "mtime": f["mtime"], "keep": stay[0]["path"]})
+    return plan.result()
+
+
+def split_share(tree, path):
+    if path[0] not in tree.shares:
+        raise Refused("deleting is not allowed in this folder")
+    return path[0], path[1:]
+
+
 # ---------------------------------------------------------------------------
 # Moving
 # ---------------------------------------------------------------------------
@@ -623,6 +798,185 @@ def do_move(tree, move, made):
         os.close(sfd)
 
 
+# ---------------------------------------------------------------------------
+# Deleting
+# ---------------------------------------------------------------------------
+
+def same_content(tree, move, st):
+    """Read a duplicate and the copy that stays, and fail unless they are two
+    files with the same content."""
+    try:
+        kept = open_file(tree, move["keep"][0], move["keep"][1:])
+    except OSError as e:
+        raise Refused("the copy that should stay: " + why(e))
+    with kept, open_file(tree, move["src"][0], move["src"][1:]) as gone:
+        before = [os.fstat(f.fileno()) for f in (kept, gone)]
+        if not stat.S_ISREG(before[0].st_mode) or before[0].st_dev != before[1].st_dev:
+            raise Refused("the copy that should stay is not there any more")
+        if before[0].st_ino == before[1].st_ino:
+            raise Refused("it is the same file as the copy that should stay")
+        if before[1].st_ino != st.st_ino:
+            raise Refused("it changed since the preview")
+        while True:
+            a, b = kept.read(BLOCK), gone.read(BLOCK)
+            if a != b:
+                raise Refused("it is not the same as the copy that should stay any more")
+            if not a:
+                break
+        for f, old in zip((kept, gone), before):
+            now = os.fstat(f.fileno())
+            if (now.st_size, now.st_mtime_ns, now.st_nlink > 0) != (old.st_size, old.st_mtime_ns, True):
+                raise Refused("it changed while it was compared")
+    # The copy has to be there under its name, not only in this process.
+    try:
+        if tree.stat(move["keep"][0], move["keep"][1:]).st_ino != before[0].st_ino:
+            raise Refused("the copy that should stay changed")
+    except FileNotFoundError:
+        raise Refused("the copy that should stay is not there any more")
+
+
+def trash_places(batch, move):
+    """Where a deleted file waits: in the trash folder of its shared folder, or
+    under a hidden name where it was. A pool can refuse the first, if the trash
+    folder is on another of its disks."""
+    share, *rel = move["src"]
+    name = os.fsdecode(os.fsencode(rel[-1])[:180])
+    return ([share, TRASH, batch, "%d %s" % (move["i"], name)],
+            [share] + rel[:-1] + ["%s-%s-%d %s" % (TRASH, batch, move["i"], name)])
+
+
+def do_delete(tree, move, batch, trash):
+    share, *rel = move["src"]
+    tree.check(share, rel)
+    fd = tree.open(share, rel[:-1])
+    try:
+        st = os.stat(rel[-1], dir_fd=fd, follow_symlinks=False)
+        if move["dir"] or not stat.S_ISREG(st.st_mode) or not same_file(st, move):
+            raise Refused("it changed since the preview")
+        if "keep" in move:
+            tree.check(move["keep"][0], move["keep"][1:])
+            same_content(tree, move, st)
+            st = os.stat(rel[-1], dir_fd=fd, follow_symlinks=False)
+            if not same_file(st, move):
+                raise Refused("it changed while it was compared")
+        if not trash:
+            os.unlink(rel[-1], dir_fd=fd)
+            return None
+        (_, *folders, name), (*_, hidden) = trash_places(batch, move)
+        try:
+            dfd = open_trash(tree, share, folders)
+            try:
+                move_noreplace(fd, rel[-1], dfd, name, st)
+                return os.stat(name, dir_fd=dfd, follow_symlinks=False).st_ino
+            finally:
+                os.close(dfd)
+        except OSError as e:
+            if e.errno not in (errno.EXDEV, errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+        move_noreplace(fd, rel[-1], fd, hidden, st)
+        return os.stat(hidden, dir_fd=fd, follow_symlinks=False).st_ino
+    finally:
+        os.close(fd)
+
+
+def open_trash(tree, share, folders):
+    """The trash folder of a batch, which only the chosen user can open."""
+    fd = os.dup(tree.root(share))
+    try:
+        for name in folders:
+            try:
+                os.mkdir(name, 0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            new = os.open(name, DIR, dir_fd=fd)
+            os.close(fd)
+            fd = new
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def in_trash(tree, move, batch):
+    """(descriptor of the folder, name) of a deleted file, or None."""
+    want = dict(move, ino=move.get("newino") or move["ino"])
+    for share, *folders, name in trash_places(batch, move):
+        try:
+            fd = tree.open(share, folders)
+        except OSError:
+            continue
+        try:
+            if same_file(os.stat(name, dir_fd=fd, follow_symlinks=False), want):
+                return fd, name
+        except FileNotFoundError:
+            pass
+        os.close(fd)
+    return None
+
+
+def undelete(tree, move, batch, made):
+    share, *rel = move["src"]
+    tree.check(share, rel)
+    found = in_trash(tree, move, batch)
+    if not found:
+        try:
+            if same_file(tree.stat(share, rel), move):
+                return          # it was never deleted
+        except FileNotFoundError:
+            pass
+        raise Refused("it is not in the trash any more")
+    sfd, name = found
+    try:
+        st = os.stat(name, dir_fd=sfd, follow_symlinks=False)
+        dfd = tree.make(share, rel[:-1], made)
+        try:
+            try:
+                old = os.stat(rel[-1], dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                move_noreplace(sfd, name, dfd, rel[-1], st)
+            else:
+                if old.st_ino != st.st_ino or old.st_dev != st.st_dev:
+                    raise FileExistsError(errno.EEXIST, "exists")
+                os.unlink(name, dir_fd=sfd)     # stopped between link and unlink
+        finally:
+            os.close(dfd)
+    finally:
+        os.close(sfd)
+
+
+def empty(tree, moves, batch, say):
+    """Delete for good what a batch put into the trash."""
+    for move in moves:
+        error = ""
+        try:
+            tree.check(move["src"][0], move["src"][1:-1])
+            found = in_trash(tree, move, batch)
+            if found:
+                try:
+                    os.unlink(found[1], dir_fd=found[0])
+                finally:
+                    os.close(found[0])
+        except Refused as e:
+            error = str(e)
+        except OSError as e:
+            error = why(e)
+        say({"i": move["i"], "error": error, "made": [], "ino": None})
+
+
+def remove_trash(tree, batch):
+    """Take away the trash folders of a batch, if they are empty."""
+    for share in tree.shares:
+        for folders, name in (([TRASH], batch), ([], TRASH)):
+            try:
+                fd = tree.open(share, folders)
+                try:
+                    os.rmdir(name, dir_fd=fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
+
 def undone_already(tree, move):
     """After a power loss a move may not have happened, or a file can have both
     names. Then take the new one away, if both are the same file."""
@@ -648,8 +1002,8 @@ def undone_already(tree, move):
     return True
 
 
-def execute(tree, moves, undo, say, wait):
-    """Announce some moves, wait until that is on the disk, and do them."""
+def execute(tree, moves, undo, say, wait, batch="", kind="move", trash=True):
+    """Announce some moves or deletions, wait until that is on the disk, and do them."""
     for first in range(0, len(moves), CHUNK):
         chunk = moves[first:first + CHUNK]
         say({"begin": [m["i"] for m in chunk]})
@@ -658,7 +1012,12 @@ def execute(tree, moves, undo, say, wait):
         for move in chunk:
             made, error, ino = [], "", None
             try:
-                if not undo:
+                if kind == "delete":
+                    if undo:
+                        undelete(tree, move, batch, made)
+                    else:
+                        ino = do_delete(tree, move, batch, trash)
+                elif not undo:
                     ino = do_move(tree, move, made)
                 elif not undone_already(tree, move):
                     do_move(tree, dict(move, src=move["dst"], dst=move["src"],
@@ -698,14 +1057,26 @@ def main():
     op, args = request["op"], request.get("args", {})
     try:
         if op == "execute":
-            execute(tree, request["moves"], request["undo"], say, lambda: sys.stdin.readline() != "")
+            execute(tree, request["moves"], request["undo"], say, lambda: sys.stdin.readline() != "",
+                    request["batch"], request["kind"], request["trash"])
             if request["undo"]:
                 remove_folders(tree, request["made"])
+                if request["kind"] == "delete":
+                    remove_trash(tree, request["batch"])
+            say({"end": True})
+        elif op == "empty":
+            empty(tree, request["moves"], request["batch"], say)
+            remove_trash(tree, request["batch"])
+            say({"end": True})
+        elif op == "hash":
+            hash_files(tree, request["files"], request["part"], say)
             say({"end": True})
         else:
             say({"ok": {"list_files": list_files, "folder_summary": folder_summary,
                         "read_file": read_file, "plan_rule": plan_rule,
-                        "plan_moves": plan_moves}[op](tree, **args)})
+                        "plan_moves": plan_moves, "plan_delete": plan_delete,
+                        "plan_duplicates": plan_duplicates, "same_size": same_size,
+                        "stat_files": stat_files}[op](tree, **args)})
     except Refused as e:
         say({"error": str(e)})
     except OSError as e:

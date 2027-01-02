@@ -32,7 +32,7 @@ if os.geteuid() == 0:
     HERE = work
 sys.dont_write_bytecode = True
 sys.path.insert(0, HERE + "/usr/lib/openmediavault-mcp")
-from omvmcp import batches, files, system, tools, web  # noqa: E402
+from omvmcp import batches, compare, files, system, tools, web  # noqa: E402
 from omvmcp.files import Refused  # noqa: E402
 
 OLD = time.time() - 86400 * 400
@@ -159,7 +159,7 @@ class Looking(Base):
         self.assertIn("a.txt", tools.list_files(self.call, path="Names"))
         with self.assertRaises(Refused):
             tools.read_file(self.call, path="Names/a.txt")
-        self.assertIn("Nothing to move",
+        self.assertIn("Nothing to do",
                       tools.move_files(self.call, [{"from": "Names/a.txt", "to": "Docs/a.txt"}]))
         self.assertEqual(batches.ids(), [])
 
@@ -468,6 +468,282 @@ class Races(Base):
             self.assertEqual(before, self.everything(), out)
 
 
+class Deleting(Base):
+    def setUp(self):
+        super().setUp()
+        self.settings({"Photos": "delete", "Docs": "delete", "Names": "organize"}, auto=("Photos", "Docs", "Names"))
+        compare.job = None
+
+    def find(self, path="Photos", **more):
+        return tools.find_duplicates(self.call, path, **more)
+
+    def same(self, text, *paths):
+        for n, p in enumerate(paths):
+            self.put(p, text, OLD + 100 * n)
+
+    def delete(self, *paths):
+        return batches.create(self.conf, "key", "t", files.plan_delete(self.tree("delete"), paths), "delete")
+
+    def duplicates(self, keep, path="Photos", **more):
+        before = set(batches.ids())
+        text = tools.delete_duplicates(self.call, path, keep, **more)
+        new = set(batches.ids()) - before
+        return batches.load(new.pop()) if new else text
+
+    def trash(self):
+        return [p for p in self.everything() if files.TRASH in p]
+
+    def test_find(self):
+        big = "x" * 300000
+        self.same(big, "Photos/a.jpg", "Photos/d/b.jpg", "Photos/d/c.txt")
+        self.put("Photos/middle.jpg", big[:150000] + "y" + big[150001:])      # same size, start and end
+        self.put("Photos/end.jpg", big[:-1] + "y")
+        self.put("Photos/empty1", "")
+        self.put("Photos/empty2", "")
+        self.put("Photos/new.jpg", big, time.time())
+        self.put("Photos/Private/p.jpg", big)
+        os.link(self.disk + "/Photos/a.jpg", self.disk + "/Photos/hard.jpg")
+        os.symlink("a.jpg", self.disk + "/Photos/soft.jpg")
+        text = self.find()
+        self.assertIn("1 groups", text)
+        self.assertIn("3 copies", text)
+        for part in ("middle", "end.jpg", "empty", "new.jpg", "rivate", "soft"):
+            self.assertNotIn(part, text)
+        self.assertEqual(len([line for line in text.split("\n") if "a.jpg" in line or "hard.jpg" in line]), 1)
+        self.assertIn("2 copies", self.find(match="*.jpg"))
+        self.assertIn("No identical files", self.find("Docs"))
+
+    def test_two_folders(self):
+        self.same("same", "Photos/a", "Docs/b")
+        self.assertIn("No identical", self.find())
+        self.assertIn("2 copies", self.find(also="Docs"))
+        self.assertIn("No identical", self.find(also="Photos/"))
+
+    def test_hashes_are_kept(self):
+        self.same("same", "Photos/a", "Photos/b")
+        self.find()
+        worker, system.worker = system.worker, None
+        ask, system.ask = system.ask, lambda c, level, op, args, t: files.same_size(self.tree("read"), **args)
+        try:
+            self.assertIn("2 copies", self.find())      # without reading any file
+        finally:
+            system.worker, system.ask = worker, ask
+        self.put("Photos/b", "sema", OLD)               # the same size and time, other content
+        self.assertIn("No identical", self.find())
+        with open(system.STATE + "/hashes.db", "rb") as f:
+            self.assertNotIn(b"Photos", f.read())
+
+    def test_damaged_hashes(self):
+        with open(system.STATE + "/hashes.db", "w") as f:
+            f.write("nonsense " * 1000)
+        self.same("same", "Photos/a", "Photos/b")
+        self.assertIn("2 copies", self.find())
+
+    def test_goes_on_in_the_background(self):
+        self.same("same", "Photos/a", "Photos/b")
+        gate, real = threading.Event(), system.worker
+
+        def slow(*args):
+            gate.wait(10)
+            return real(*args)
+        system.worker, wait = slow, compare.run.__defaults__
+        compare.run.__defaults__ = (0.2,)
+        try:
+            self.assertIn("NOT FINISHED", self.find())
+            self.assertIn("NO BATCH YET", self.duplicates("oldest"))
+            with self.assertRaisesRegex(Refused, "Another search"):
+                self.find("Docs")
+            gate.set()
+            compare.job.join(10)
+            compare.run.__defaults__ = wait
+            self.assertIn("2 copies", self.find())
+        finally:
+            system.worker, compare.run.__defaults__ = real, wait
+
+    def test_snapraid(self):
+        real, system.snapraid_busy = system.snapraid_busy, lambda: "SnapRAID is working on the disks"
+        try:
+            with self.assertRaisesRegex(Refused, "SnapRAID"):
+                self.find()
+        finally:
+            system.snapraid_busy = real
+
+    def test_checksum(self):
+        self.put("Photos/a", "hello")
+        text = tools.checksum(self.call, ["Photos/a", "Photos/no", "Photos", "Secret/x"])
+        self.assertIn(hashlib.sha256(b"hello").hexdigest() + " | 5 B | Photos/a", text)
+        self.assertIn("Photos/no: it does not exist", text)
+
+    def test_delete_and_restore(self):
+        for n in "abc":
+            self.put("Photos/d/%s.txt" % n, n)
+        before = self.everything()
+        b = self.delete("Photos/d/a.txt", "Photos/d/b.txt", "Photos/d/a.txt", "Photos/d", "Photos/no")
+        self.assertEqual((len(b["moves"]), len(b["problems"]), b["auto"], b["state"]), (2, 2, False, "waiting"))
+        self.assertEqual(before, self.everything())
+        row = batches.rows()[0]
+        self.assertEqual((row["kind"], row["canrun"], row["candelete"], row["canundo"]), ("delete", False, True, False))
+        self.assertIn("30 days", row["question"])
+        b, out = self.go(b)
+        self.assertEqual((b["state"], b["result"]), ("done", {"good": 2, "bad": 0}), out)
+        self.assertEqual([n for n in os.listdir(self.disk + "/Photos/d") if files.TRASH not in n], ["c.txt"])
+        self.assertNotIn("a.txt", files.list_files(self.tree(), "Photos", recursive=True))
+        self.assertIn("Done", tools.check_batch(self.call, b["id"]))
+        b, out = self.go(b, True)
+        self.assertEqual((b["state"], before), ("undone", self.everything()), out)
+
+    def test_for_good(self):
+        self.put("Photos/a")
+        self.settings({"Photos": "delete"}, more="<trashdays>0</trashdays>")
+        b = self.delete("Photos/a")
+        self.assertIn("NOT be undone", batches.rows()[0]["question"])
+        b, _ = self.go(b)
+        self.assertEqual(b["state"], "done")
+        self.assertFalse(self.have("Photos/a") or self.trash())
+        self.assertFalse(batches.rows()[0]["canundo"])
+        for what in (lambda: self.go(b, True), lambda: batches.empty(b["id"])):
+            with self.assertRaises(Refused):
+                what()
+
+    def test_empty(self):
+        self.put("Photos/a", "a")
+        self.put("Photos/b", "b")
+        b, _ = self.go(self.delete("Photos/a"))
+        other, _ = self.go(self.delete("Photos/b"))
+        batches.old_trash()
+        self.assertEqual(batches.load(b["id"])["state"], "done")
+        b["finished"] -= 31 * 86400
+        batches.save(b)
+        batches.old_trash()
+        self.assertEqual(batches.load(b["id"])["state"], "emptied")
+        self.assertEqual(batches.load(other["id"])["state"], "done")
+        with self.assertRaises(Refused):
+            self.go(b, True)
+        batches.empty(other["id"], lambda text: None)
+        self.assertEqual(self.trash(), [])
+
+    def test_level(self):
+        self.put("Names/a")
+        self.put("Photos/Private/p")
+        self.assertEqual(self.delete("Names/a", "Photos/Private/p", "Photos/../Secret/x")["moves"], [])
+        self.put("Photos/a")
+        b = self.delete("Photos/a")
+        self.settings({"Photos": "organize"})
+        with self.assertRaises(Refused):
+            self.go(b)
+        self.assertTrue(self.have("Photos/a"))
+
+    def test_changed(self):
+        for n in "abc":
+            self.put("Photos/" + n, n)
+        b = self.delete("Photos/a", "Photos/b", "Photos/c")
+        self.put("Photos/a", "new")
+        os.unlink(self.disk + "/Photos/b")
+        os.symlink("a", self.disk + "/Photos/b")
+        b, _ = self.go(b)
+        self.assertEqual(b["result"], {"good": 1, "bad": 2})
+        self.assertEqual(self.read("Photos/a"), "new")
+
+    def test_duplicates(self):
+        self.same("same", "Photos/old", "Photos/d/mid", "Photos/new")
+        self.same("other", "Photos/x1", "Photos/x2")
+        before = self.everything()
+        for keep, left in (("oldest", {"old", "x1"}), ("newest", {"new", "x2"}), ("Photos/d", {"d", "x1", "x2"})):
+            b, out = self.go(self.duplicates(keep))
+            self.assertEqual(b["state"], "done", out)
+            self.assertEqual({n for n in os.listdir(self.disk + "/Photos") if files.TRASH not in n} - {"Private", "d"} | (
+                {"d"} if self.have("Photos/d/mid") else set()), left)
+            self.assertIn("same as", batches.details(b["id"]))
+            self.go(b, True)
+            self.assertEqual(before, self.everything())
+        with self.assertRaises(Refused):
+            self.duplicates("best")
+
+    def test_one_copy_always_stays(self):
+        self.same("same", "Photos/a", "Photos/b")
+        first, second = self.duplicates("oldest"), self.duplicates("newest")
+        self.assertEqual(self.go(first)[0]["state"], "done")
+        b, out = self.go(second)
+        self.assertEqual(b["result"], {"good": 0, "bad": 1}, out)
+        self.assertEqual(self.read("Photos/a"), "same")
+
+    def test_kept_copy_changed(self):
+        def other():
+            self.put("Photos/a", "sema")
+            os.utime(self.disk + "/Photos/a", (OLD, OLD))
+
+        def hard():
+            os.unlink(self.disk + "/Photos/a")
+            os.link(self.disk + "/Photos/b", self.disk + "/Photos/a")
+
+        def soft():
+            os.unlink(self.disk + "/Photos/a")
+            os.symlink("b", self.disk + "/Photos/a")
+
+        def gone():
+            os.unlink(self.disk + "/Photos/a")
+        for change in (other, hard, soft, gone):
+            for n in "ab":
+                if self.have("Photos/" + n):
+                    os.unlink(self.disk + "/Photos/" + n)
+            self.same("same", "Photos/a", "Photos/b")
+            b = self.duplicates("oldest")
+            change()
+            b, out = self.go(b)
+            self.assertEqual(b["result"], {"good": 0, "bad": 1}, (change, out))
+            self.assertEqual(self.read("Photos/b"), "same")
+
+    def test_restore_does_not_overwrite(self):
+        self.put("Photos/a", "mine")
+        b, _ = self.go(self.delete("Photos/a"))
+        self.put("Photos/a", "theirs")
+        b, _ = self.go(b, True)
+        self.assertEqual((b["state"], self.read("Photos/a")), ("partlyundone", "theirs"))
+        os.unlink(self.disk + "/Photos/a")
+        b, _ = self.go(b, True)
+        self.assertEqual(self.read("Photos/a"), "mine")
+        self.assertEqual(self.trash(), [])
+
+    def test_interrupted(self):
+        for i in range(120):
+            self.put("Photos/%d" % i, str(i))
+        before, real = self.everything(), system.snapraid_busy
+        for stop in (0, 1, 2):
+            b, calls = self.delete(*["Photos/%d" % i for i in range(120)]), []
+
+            def busy():
+                calls.append(1)
+                return "stop" if len(calls) - 2 == stop else ""
+            system.snapraid_busy = busy
+            b, _ = self.go(b)
+            system.snapraid_busy = real
+            self.assertEqual((b["state"], b["result"]["good"]), ("interrupted", stop * 50))
+            b, out = self.go(b, True)
+            self.assertEqual((b["state"], before), ("undone", self.everything()), out)
+
+    def test_tools_only_with_level(self):
+        def names():
+            return {t["name"] for t in tools.answer({"op": "info", "key": "key", "client": "192.168.1.5", "https": True,
+                                                     "proxied": False})["tools"]}
+        tools.guard = tools.Guard()
+        self.assertIn("delete_files", names())
+        self.settings()
+        self.assertFalse({"delete_files", "delete_duplicates"} & names())
+
+    def test_old_batches_are_moves(self):
+        self.put("Docs/a")
+        b = self.batch([("Docs/a", "Photos/a")])
+        del b["kind"]
+        batches.save(b)
+        self.assertEqual(batches.rows()[0]["kind"], "move")
+        self.assertEqual(self.go(b)[0]["state"], "done")
+
+
+class DeletingInPlace(Deleting):
+    """The same where a pool refuses a move into the trash folder."""
+    patch = ("def no(*a): raise OSError(errno.EXDEV, 'no')\nfiles.open_trash = no\n")
+
+
 class Access(Base):
     def setUp(self):
         super().setUp()
@@ -549,7 +825,7 @@ class Access(Base):
 
     def test_nothing_to_move(self):
         text = self.ask(op="call", tool="organize_files", args={"source": "Docs", "into": "Photos"})["text"]
-        self.assertIn("Nothing to move", text)
+        self.assertIn("Nothing to do", text)
         self.assertEqual(batches.ids(), [])
 
     def test_redact(self):

@@ -26,6 +26,12 @@
     "logs": {
       "type": "boolean",
       "default": false
+    },
+    "trashdays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365,
+      "default": 30
     }
   }
 }

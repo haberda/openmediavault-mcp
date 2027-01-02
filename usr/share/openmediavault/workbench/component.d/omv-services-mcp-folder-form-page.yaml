@@ -33,19 +33,27 @@ data:
             - [names, _("Names only")]
             - [read, _("Read")]
             - [organize, _("Organize")]
-        hint: _("Names only shows names, sizes and dates. Read also opens text files. Organize also moves and renames, and never deletes or overwrites anything.")
+            - [delete, _("Organize and delete")]
+        hint: _("Names only shows names, sizes and dates. Read also opens text files. Organize also moves and renames. Organize and delete also deletes files, but always waits for your approval. Nothing is ever overwritten.")
       - type: checkbox
         name: auto
         label: _("Move without approval")
-        hint: _("Run batches at once instead of waiting for you on the Batches page, if all their folders are set to this. They can still be undone.")
+        hint: _("Move files at once instead of waiting for you on the Batches page, if all folders of a batch are set to this. You can still undo it. Deleting always needs your approval.")
         value: false
         modifiers:
           - type: disabled
             constraint:
-              operator: ne
+              operator: and
               arg0:
-                prop: level
-              arg1: organize
+                operator: ne
+                arg0:
+                  prop: level
+                arg1: organize
+              arg1:
+                operator: ne
+                arg0:
+                  prop: level
+                arg1: delete
     buttons:
       - template: submit
         execute:

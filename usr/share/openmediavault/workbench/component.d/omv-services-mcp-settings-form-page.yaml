@@ -43,6 +43,16 @@ data:
         label: _("System log")
         hint: _("Let access keys with NAS status search the system log. Known forms of passwords are removed, but a log can contain other private details.")
         value: false
+      - type: numberInput
+        name: trashdays
+        label: _("Days in the trash")
+        hint: _("Files that an app may delete, after your approval, stay in the trash for this many days, and you can restore them on the Batches page. They take up space until then. With 0 they are deleted for good at once.")
+        value: 30
+        validators:
+          required: true
+          min: 0
+          max: 365
+          patternType: integer
       - type: divider
         title: _("Network")
       - type: checkbox

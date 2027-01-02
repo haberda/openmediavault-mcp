@@ -12,9 +12,10 @@ Architecture: all
 Depends: openmediavault (>= 8.0), adduser, iproute2, nginx, python3, ${misc:Depends}
 Description: Let local AI apps organize the files of this NAS.
  An MCP server for the local network. Apps like Strata or Claude Code can list,
- read, move and rename files in the shared folders you choose, and read the
+ read, move, rename and delete files in the shared folders you choose, and read the
  status of the NAS.
  .
- Nothing is ever deleted or overwritten. Moves wait for approval in the web
- interface and can be undone. Every app has its own access key.
+ It also finds duplicate files by their checksum. Moves and deletions wait for
+ approval in the web interface and can be undone. Nothing is ever overwritten.
+ Every app has its own access key.
 XB-Plugin-Section: services

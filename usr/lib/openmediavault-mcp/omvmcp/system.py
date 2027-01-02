@@ -17,7 +17,7 @@ CONFIG = "/etc/openmediavault/config.xml"
 STATE = "/var/lib/openmediavault-mcp"
 LOG = "/var/log/openmediavault-mcp/activity.log"
 TOOL = "/usr/sbin/omv-mcp"
-LEVELS = {"names": 1, "read": 2, "organize": 3}
+LEVELS = {"names": 1, "read": 2, "organize": 3, "delete": 4}
 Refused = files.Refused
 
 
@@ -37,6 +37,9 @@ class Config:
         self.allowhttp = text(settings, "allowhttp") == "1"
         self.tailscale = text(settings, "tailscale") == "1"
         self.logs = text(settings, "logs") == "1"
+        days = text(settings, "trashdays")
+        # Days that deleted files stay in the trash; 0 deletes them at once.
+        self.trashdays = int(days) if days.isdigit() else 30
         mounts = {text(m, "uuid"): text(m, "dir") for m in root.iterfind("system/fstab/mntent")}
         shares = {}
         for s in root.iterfind("system/shares/sharedfolder"):
@@ -117,13 +120,15 @@ def config():
     return _cache["config"]
 
 
-def worker(user):
-    """Start the file tools with the rights of this user and no others."""
+def worker(user, quiet=False):
+    """Start the file tools with the rights of this user and no others. Quiet
+    means that everybody else may use the disks and the processor first."""
     kwargs = {}
     if os.geteuid() == 0:
         kwargs = {"user": user.pw_uid, "group": user.pw_gid,
                   "extra_groups": os.getgrouplist(user.pw_name, user.pw_gid)}
-    return subprocess.Popen([sys.executable, "-I", TOOL, "worker"], stdin=subprocess.PIPE,
+    first = ["ionice", "-c", "3", "nice", "-n", "19"] if quiet else []
+    return subprocess.Popen(first + [sys.executable, "-I", TOOL, "worker"], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, cwd="/", env={"PATH": "/usr/bin:/bin"}, **kwargs)
 
 

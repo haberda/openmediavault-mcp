@@ -5,7 +5,8 @@
 # @copyright Copyright (c) 2026 openmediavault-mcp contributors
 """The program behind the plugin. The web interface calls it as root:
 
-  omv-mcp batches | details ID | run ID | undo ID | reject ID | activity
+  omv-mcp batches | details ID | run ID | undo ID | reject ID | empty ID |
+          activity
 
 The other commands are for systemd and for the program itself:
 
@@ -33,7 +34,7 @@ def main(argv):
         return tools.main()
     simple = {"batches": lambda: print(json.dumps(batches.rows())),
               "activity": lambda: print(json.dumps(system.activity()))}
-    with_id = {"details": lambda b: print(batches.details(b)), "reject": batches.reject,
+    with_id = {"details": lambda b: print(batches.details(b)), "reject": batches.reject, "empty": batches.empty,
                "run": lambda b: batches.run(b), "undo": lambda b: batches.run(b, True)}
     try:
         if command in simple and not args:

@@ -18,6 +18,9 @@ case "$1" in
 
         echo "Updating configuration database ..."
         omv-confdbadm create "conf.service.mcp.settings"
+        if [ -n "$2" ]; then
+            omv-confdbadm migrate "conf.service.mcp.settings" "$2"
+        fi
 
         if ! getent passwd omv-mcp >/dev/null; then
             adduser --system --group --no-create-home --home /nonexistent \

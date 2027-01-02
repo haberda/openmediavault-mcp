@@ -15,7 +15,7 @@ data:
     selectionType: single
     hints:
       - type: info
-        text: _("Apps only see the shared folders in this list. Nothing is ever deleted or overwritten.")
+        text: _("Apps only see the shared folders in this list. Nothing is ever overwritten, and nothing is deleted without your approval.")
         dismissible: true
         stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e11
     sorters:
@@ -47,6 +47,9 @@ data:
             organize:
               value: _("Organize")
               class: omv-background-color-pair-orange
+            delete:
+              value: _("Organize and delete")
+              class: omv-background-color-pair-error
       - name: _("Without approval")
         prop: auto
         flexGrow: 1

@@ -17,6 +17,7 @@ if ! omv_config_exists "/config/services/mcp"; then
     omv_config_add_key "/config/services/mcp/settings" "allowhttp" "0"
     omv_config_add_key "/config/services/mcp/settings" "tailscale" "0"
     omv_config_add_key "/config/services/mcp/settings" "logs" "0"
+    omv_config_add_key "/config/services/mcp/settings" "trashdays" "30"
     omv_config_add_node "/config/services/mcp" "folders"
     omv_config_add_node "/config/services/mcp" "tokens"
 fi

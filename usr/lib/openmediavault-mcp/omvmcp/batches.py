@@ -1,4 +1,5 @@
-"""Batches of moves: planned, approved on the web page, done, and undone.
+"""Batches of moves or of deletions: planned, approved on the web page, done,
+and undone.
 
 <id>.json has the plan and never changes after it is written, except for its
 state. <id>.log is the journal: before a move is made its number is in there
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from . import system
+from . import files, system
 from .files import Refused, shown
 
 KEEP_DAYS = 90
@@ -22,7 +23,8 @@ MOST_WAITING = 20
 STATES = {"waiting": "Waiting for approval", "running": "Running", "done": "Done",
           "partly": "Done, with problems", "interrupted": "Interrupted", "rejected": "Rejected",
           "expired": "Expired", "undoing": "Undoing", "undone": "Undone",
-          "partlyundone": "Undone, with problems"}
+          "partlyundone": "Undone, with problems", "emptied": "Done, trash emptied"}
+DONE = ("done", "partly", "interrupted", "partlyundone")
 
 
 def folder():
@@ -65,6 +67,7 @@ def load(batch):
         b["state"] = "interrupted"
     if b["state"] == "waiting" and time.time() - b["created"] > WAIT_DAYS * 86400:
         b["state"] = "expired"
+    b.setdefault("kind", "move")        # until 8.0.0 there were only moves
     return b
 
 
@@ -104,7 +107,8 @@ def clean():
     for batch in ids():
         try:
             b = load(batch)
-            if time.time() - b["created"] > KEEP_DAYS * 86400 and b["state"] not in ("running", "undoing"):
+            if time.time() - b["created"] > KEEP_DAYS * 86400 and b["state"] not in ("running", "undoing") \
+                    and not (b.get("trash") and b["state"] in DONE):
                 for ext in (".json", ".log"):
                     if os.path.exists(path(batch, ext)):
                         os.unlink(path(batch, ext))
@@ -112,17 +116,16 @@ def clean():
             pass
 
 
-def create(conf, who, title, plan):
-    """Keep a plan. Returns the batch, which runs at once if all its folders
-    are set to that."""
+def create(conf, who, title, plan, kind="move"):
+    """Keep a plan. Returns the batch. Moves run at once if all their folders
+    are set to that. Deletions always wait for the user."""
     clean()
     if sum(load(b)["state"] == "waiting" for b in ids()) >= MOST_WAITING:
         raise Refused("%d batches are waiting for approval already. Ask the user to look at them on the NAS "
                       "under Services > MCP Server > Batches." % MOST_WAITING)
-    shares = {m[k][0] for m in plan["moves"] for k in ("src", "dst")}
     b = {"id": time.strftime("%Y%m%d-") + secrets.token_hex(3), "created": int(time.time()), "who": who,
-         "title": title, "state": "waiting", "user": conf.user,
-         "auto": all(conf.folders[s]["auto"] for s in shares), **plan}
+         "title": title, "state": "waiting", "user": conf.user, "kind": kind,
+         "auto": kind == "move" and all(conf.folders[s]["auto"] for s in shares_of(plan["moves"])), **plan}
     for i, move in enumerate(b["moves"]):
         move["i"] = i
     os.makedirs(folder(), 0o700, exist_ok=True)
@@ -136,7 +139,14 @@ def start(batch):
                      stdout=subprocess.DEVNULL, cwd="/", start_new_session=True)
 
 
+def shares_of(moves):
+    return {m[k][0] for m in moves for k in ("src", "dst") if k in m}
+
+
 def arrow(move):
+    if "dst" not in move:
+        return shown("/".join(move["src"])) + (
+            " (same as %s)" % shown("/".join(move["keep"])) if "keep" in move else "")
     return "%s -> %s" % (shown("/".join(move["src"]) + ("/" if move["dir"] else "")),
                          shown("/".join(move["dst"]) + ("/" if move["dir"] else "")))
 
@@ -151,8 +161,11 @@ def run(batch, undo=False, out=print):
         except BlockingIOError:
             raise Refused("Another batch is running. Please wait until it has finished.")
         conf = system.Config()
+        delete = b["kind"] == "delete"
         if undo:
-            if b["state"] not in ("done", "partly", "interrupted", "partlyundone"):
+            if delete and not b.get("trash"):
+                raise Refused("This batch can not be undone, its files were deleted for good.")
+            if b["state"] not in DONE:
                 raise Refused("This batch can not be undone: %s." % STATES[b["state"]].lower())
         else:
             if b["state"] != "waiting":
@@ -162,11 +175,7 @@ def run(batch, undo=False, out=print):
         reason = system.snapraid_busy()
         if reason:
             raise Refused("Files can not be moved now: %s." % reason)
-        usable = conf.usable("organize")
-        gone = {m[k][0] for m in b["moves"] for k in ("src", "dst")} - set(usable)
-        if gone:
-            raise Refused("These folders are not set to Organize any more, or their disk is missing: %s."
-                          % ", ".join(sorted(shown(g) for g in gone)))
+        usable = allowed(conf, b)
         past, made = journal(batch)
         moves = b["moves"]
         if undo:
@@ -174,6 +183,8 @@ def run(batch, undo=False, out=print):
             moves = [dict(m, newino=past[m["i"]]["ino"]) for m in reversed(moves) if m["i"] in past
                      and not (past[m["i"]]["undo"] and past[m["i"]]["error"] == "")
                      and past[m["i"]].get("was", True)]
+        if delete and not undo:
+            b["trash"] = conf.trashdays > 0
         process = system.worker(conf.account())
         b["state"] = "undoing" if undo else "running"
         save(b)
@@ -189,7 +200,8 @@ def run(batch, undo=False, out=print):
                         pass
 
                 send(json.dumps({"op": "execute", "shares": usable, "moves": moves,
-                                 "undo": undo, "made": made}) + "\n")
+                                 "undo": undo, "made": made, "batch": batch, "kind": b["kind"],
+                                 "trash": b.get("trash", True)}) + "\n")
                 for line in process.stdout:
                     e = json.loads(line)
                     if "end" in e:
@@ -212,7 +224,7 @@ def run(batch, undo=False, out=print):
                         out("Skipped  %s: %s" % (arrow(move), e["error"]))
                     else:
                         good += 1
-                        out(("Undone   " if undo else "Moved    ") + arrow(move))
+                        out(("Undone   " if undo else "Deleted  " if delete else "Moved    ") + arrow(move))
                 log.flush()
                 os.fsync(log.fileno())
         finally:
@@ -227,10 +239,72 @@ def run(batch, undo=False, out=print):
             save(b)
             system.log(b["who"] if b["auto"] and not undo else "web page",
                        "undo batch" if undo else "run batch",
-                       "%s: %d moved, %d skipped" % (batch, good, bad), ended)
-        out("%d %s, %d skipped.%s" % (good, "moved back" if undo else "moved", bad,
+                       "%s: %d %s, %d skipped" % (batch, good, word(b, undo), bad), ended)
+        out("%d %s, %d skipped.%s" % (good, word(b, undo), bad,
                                       "" if ended else " It was interrupted."))
         return b
+
+
+def word(b, undo=False):
+    if b["kind"] == "delete":
+        return "restored" if undo else "moved to the trash" if b.get("trash") else "deleted"
+    return "moved back" if undo else "moved"
+
+
+def allowed(conf, b):
+    """The folders of this batch, if their level still is high enough."""
+    delete = b["kind"] == "delete"
+    usable = conf.usable("delete" if delete else "organize")
+    gone = shares_of(b["moves"]) - set(usable)
+    if gone:
+        raise Refused("These folders are not set to %s any more, or their disk is missing: %s."
+                      % ("Organize and delete" if delete else "Organize", ", ".join(sorted(shown(g) for g in gone))))
+    return usable
+
+
+def empty(batch, out=print):
+    """Delete for good what a batch put into the trash."""
+    with open(os.path.join(folder(), "lock"), "a") as lock:
+        b = load(batch)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refused("Another batch is running. Please wait until it has finished.")
+        if b["kind"] != "delete" or not b.get("trash") or b["state"] not in DONE:
+            raise Refused("There is nothing of this batch in the trash.")
+        conf = system.Config()
+        reason = system.snapraid_busy()
+        if reason:
+            raise Refused("Files can not be deleted now: %s." % reason)
+        past, _ = journal(batch)
+        moves = [dict(m, newino=past[m["i"]]["ino"]) for m in b["moves"] if m["i"] in past]
+        usable = allowed(conf, b)
+        process = system.worker(conf.account())
+        answer, _ = process.communicate((json.dumps({"op": "empty", "shares": usable, "moves": moves,
+                                                     "batch": batch}) + "\n").encode())
+        lines = [json.loads(line) for line in answer.splitlines()]
+        bad = [e for e in lines if e.get("error")]
+        for e in bad:
+            out("%s: %s" % (arrow(b["moves"][e["i"]]) if "i" in e else "The file tools stopped", e["error"]))
+        if bad or not lines or "end" not in lines[-1]:
+            raise Refused("Some files are still in the trash.")
+        b["state"] = "emptied"
+        save(b)
+        system.log("web page" if out is print else "timer", "empty trash", batch)
+        out("The files of this batch are deleted for good now.")
+
+
+def old_trash():
+    """Empty the trash of batches that are old enough. Called every hour."""
+    days = system.Config().trashdays
+    for batch in ids():
+        try:
+            b = load(batch)
+            if b["kind"] == "delete" and b.get("trash") and b["state"] in DONE and \
+                    time.time() - b.get("finished", b["created"]) > days * 86400:
+                empty(batch, lambda text: None)
+        except (Refused, OSError):
+            pass                # tried again in an hour
 
 
 def reject(batch):
@@ -243,17 +317,26 @@ def reject(batch):
 
 
 def rows():
-    out = []
+    out, conf = [], system.Config()
     for batch in ids():
         try:
             b = load(batch)
         except Refused:
             continue
-        out.append({"uuid": batch, "id": batch, "created": b["created"], "who": b["who"],
+        delete, size = b["kind"] == "delete", sum(m["size"] for m in b["moves"] if not m["dir"])
+        question = ""
+        if delete:
+            question = "Delete %d files (%s)? " % (len(b["moves"]), files.size_text(size)) + (
+                "They stay in the trash for %d days. Until then you can undo this." % conf.trashdays if conf.trashdays
+                else "They are deleted for good. This can NOT be undone.")
+        out.append({"uuid": batch, "id": batch, "kind": b["kind"], "question": question,
+                    "created": b["created"], "who": b["who"],
                     "title": shown(b["title"]), "state": b["state"], "moves": len(b["moves"]),
-                    "problems": len(b["problems"]), "canrun": b["state"] == "waiting",
-                    "canundo": b["state"] in ("done", "partly", "interrupted", "partlyundone"),
-                    "size": sum(m["size"] for m in b["moves"] if not m["dir"])})
+                    "problems": len(b["problems"]), "canreject": b["state"] == "waiting",
+                    "canrun": b["state"] == "waiting" and not delete,
+                    "candelete": b["state"] == "waiting" and delete,
+                    "canundo": b["state"] in DONE and (not delete or bool(b.get("trash"))),
+                    "canempty": b["state"] in DONE and delete and bool(b.get("trash")), "size": size})
     return out
 
 
@@ -262,9 +345,10 @@ def details(batch):
     b = load(batch)
     past, _ = journal(batch)
     out = ["Batch %s: %s" % (batch, STATES[b["state"]]), shown(b["title"]),
-           "Asked for by: %s. Files are moved as the user '%s'." % (b["who"], b["user"]), ""]
+           "Asked for by: %s. Files are %s as the user '%s'." % (
+               b["who"], "deleted" if b["kind"] == "delete" else "moved", b["user"]), ""]
     out += [shown(n) for n in b["notes"]]
-    out.append("%d moves:" % len(b["moves"]))
+    out.append("%d files to delete:" % len(b["moves"]) if b["kind"] == "delete" else "%d moves:" % len(b["moves"]))
     for m in b["moves"]:
         e = past.get(m["i"])
         mark = ("      " if e is None else "?     " if e["error"] is None else "!     " if e["error"]
@@ -280,10 +364,11 @@ def details(batch):
 
 def summary(b, examples=15):
     """The same for the model, which only gets a part of it."""
-    out = ["Batch %s: %d moves." % (b["id"], len(b["moves"]))]
+    out = ["Batch %s: %d %s." % (b["id"], len(b["moves"]),
+                                 "files to delete" if b["kind"] == "delete" else "moves")]
     out += [arrow(m) for m in b["moves"][:examples]]
     if len(b["moves"]) > examples:
-        out.append("... and %d more moves" % (len(b["moves"]) - examples))
+        out.append("... and %d more" % (len(b["moves"]) - examples))
     if b["problems"]:
         out.append("%d not possible:" % len(b["problems"]))
         out += b["problems"][:10]

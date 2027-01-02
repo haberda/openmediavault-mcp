@@ -15,7 +15,7 @@ data:
     selectionType: single
     hints:
       - type: info
-        text: _("Moves that an app has prepared wait here for you. Nothing is moved before you approve it, except in folders set to Move without approval.")
+        text: _("What an app wants to move or delete waits here for you. Nothing is deleted before you approve it, and nothing is moved, except in folders set to Move without approval.")
         dismissible: true
         stateId: 5c1b7a3e-2f4d-4c8a-b0e6-9d3f7a1c5e31
     sorters:
@@ -33,6 +33,20 @@ data:
         minWidth: 170
         sortable: true
         cellTemplateName: localeDateTime
+      - name: _("Kind")
+        prop: kind
+        flexGrow: 1
+        minWidth: 95
+        sortable: true
+        cellTemplateName: chip
+        cellTemplateConfig:
+          map:
+            move:
+              value: _("Move")
+              class: omv-background-color-pair-info
+            delete:
+              value: _("Delete")
+              class: omv-background-color-pair-error
       - name: _("Batch")
         prop: title
         flexGrow: 5
@@ -43,7 +57,7 @@ data:
         prop: who
         flexGrow: 2
         sortable: true
-      - name: _("Moves")
+      - name: _("Files")
         prop: moves
         flexGrow: 1
         minWidth: 85
@@ -94,13 +108,16 @@ data:
             undone:
               value: _("Undone")
               class: omv-background-color-pair-gray
+            emptied:
+              value: _("Done, trash emptied")
+              class: omv-background-color-pair-gray
             partlyundone:
               value: _("Undone, some skipped")
               class: omv-background-color-pair-orange
     actions:
       - type: iconButton
         icon: mdi:information-outline
-        tooltip: _("Show all moves")
+        tooltip: _("Details")
         enabledConstraints:
           minSelected: 1
           maxSelected: 1
@@ -109,7 +126,7 @@ data:
           url: "/services/mcp/batches/details/{{ _selected[0].id }}"
       - type: iconButton
         icon: mdi:check
-        tooltip: _("Approve and run")
+        tooltip: _("Approve and move")
         enabledConstraints:
           minSelected: 1
           maxSelected: 1
@@ -124,7 +141,37 @@ data:
           type: taskDialog
           taskDialog:
             config:
-              title: _("Approve and run")
+              title: _("Approve and move")
+              startOnInit: true
+              autoScroll: false
+              buttons:
+                start:
+                  hidden: true
+                stop:
+                  hidden: true
+              request:
+                service: Mcp
+                method: runBatch
+                params:
+                  id: "{{ _selected[0].id }}"
+      - type: iconButton
+        icon: mdi:delete-alert-outline
+        tooltip: _("Approve and delete")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: truthy
+              arg0:
+                prop: candelete
+        confirmationDialogConfig:
+          template: confirmation-critical
+          message: "{{ _selected[0].question }}"
+        execute:
+          type: taskDialog
+          taskDialog:
+            config:
+              title: _("Approve and delete")
               startOnInit: true
               autoScroll: false
               buttons:
@@ -149,7 +196,7 @@ data:
                 prop: canundo
         confirmationDialogConfig:
           template: confirmation
-          message: _("Move everything in this batch back to where it was? Files that were changed or moved since are left alone.")
+          message: _("Put everything in this batch back to where it was? Files that were changed or moved since are left alone.")
         execute:
           type: taskDialog
           taskDialog:
@@ -176,7 +223,7 @@ data:
           constraint:
             - operator: truthy
               arg0:
-                prop: canrun
+                prop: canreject
         execute:
           type: request
           request:
@@ -184,3 +231,33 @@ data:
             method: rejectBatch
             params:
               id: "{{ _selected[0].id }}"
+      - type: iconButton
+        icon: mdi:delete-sweep-outline
+        tooltip: _("Empty the trash of this batch")
+        enabledConstraints:
+          minSelected: 1
+          maxSelected: 1
+          constraint:
+            - operator: truthy
+              arg0:
+                prop: canempty
+        confirmationDialogConfig:
+          template: confirmation-critical
+          message: _("Delete the files of this batch that are in the trash for good? This can not be undone.")
+        execute:
+          type: taskDialog
+          taskDialog:
+            config:
+              title: _("Empty the trash of this batch")
+              startOnInit: true
+              autoScroll: false
+              buttons:
+                start:
+                  hidden: true
+                stop:
+                  hidden: true
+              request:
+                service: Mcp
+                method: emptyBatch
+                params:
+                  id: "{{ _selected[0].id }}"
