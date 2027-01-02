@@ -504,6 +504,7 @@ class Deleting(Base):
         self.put("Photos/Private/p.jpg", big)
         os.link(self.disk + "/Photos/a.jpg", self.disk + "/Photos/hard.jpg")
         os.symlink("a.jpg", self.disk + "/Photos/soft.jpg")
+        time.sleep(1.2)         # mergerfs notices the second name after a second
         text = self.find()
         self.assertIn("1 groups", text)
         self.assertIn("3 copies", text)

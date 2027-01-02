@@ -1045,9 +1045,15 @@ def remove_folders(tree, folders):
 
 def main():
     def say(obj):
-        sys.stdout.write(json.dumps(obj) + "\n")
-        sys.stdout.flush()
+        try:
+            sys.stdout.write(json.dumps(obj) + "\n")
+            sys.stdout.flush()
+        except BrokenPipeError:
+            if request["op"] != "hash":
+                raise
+            os._exit(0)         # nobody waits for the search any more
 
+    request = {"op": ""}
     if os.geteuid() == 0:
         say({"error": "The file tools do not run as root."})
         return 1
