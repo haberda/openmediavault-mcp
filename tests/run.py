@@ -612,7 +612,8 @@ class Deleting(Base):
         self.put("Photos/a", "hello")
         f = files.stat_files(self.tree(), ["Photos/a"])["files"][0]
         digest = hashlib.sha256(b"hello").hexdigest()
-        self.assertEqual(files.hash_file(self.tree(), dict(f, ctime=f["ctime"] - 1), 0, lambda n: None), digest)
+        self.assertEqual(files.hash_file(self.tree(), dict(f, ctime=f["ctime"] - 1), 0,
+                                         lambda n: os.chmod(self.disk + "/Photos/a", 0o640)), digest)
         with self.assertRaises(Refused):
             files.hash_file(self.tree(), dict(f, mtime=f["mtime"] - 1), 0, lambda n: None)
 
