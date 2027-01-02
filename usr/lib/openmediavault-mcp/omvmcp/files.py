@@ -419,12 +419,12 @@ def open_file(tree, share, rel):
 
 def hash_file(tree, f, part, progress):
     """SHA-256 of a file, or only of its start and end."""
-    def changed(st):
-        return [st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns] != [f[k] for k in
-                                                                          ("ino", "size", "mtime", "ctime")]
     share, *rel = f["path"]
     with open_file(tree, share, rel) as file:
-        if changed(os.fstat(file.fileno())):
+        before = os.fstat(file.fileno())
+        # Not the time of the last change of its name or rights: mergerfs
+        # still shows an old one for a second.
+        if [before.st_ino, before.st_size, before.st_mtime_ns] != [f[k] for k in ("ino", "size", "mtime")]:
             raise Refused("it changed meanwhile")
         digest = hashlib.sha256()
         if part:
@@ -436,7 +436,9 @@ def hash_file(tree, f, part, progress):
                 digest.update(block)
                 progress(len(block))
             os.posix_fadvise(file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-        if changed(os.fstat(file.fileno())):
+        after = os.fstat(file.fileno())
+        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                before.st_size, before.st_mtime_ns, before.st_ctime_ns):
             raise Refused("it changed meanwhile")
     return digest.hexdigest()
 

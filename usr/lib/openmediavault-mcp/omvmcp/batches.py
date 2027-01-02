@@ -187,6 +187,7 @@ def run(batch, undo=False, out=print):
             b["trash"] = conf.trashdays > 0
         process = system.worker(conf.account())
         b["state"] = "undoing" if undo else "running"
+        b["finished"] = int(time.time())        # right also after a power loss
         save(b)
         bad = good = 0
         ended = False

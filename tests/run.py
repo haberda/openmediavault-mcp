@@ -593,6 +593,36 @@ class Deleting(Base):
         b, out = self.go(b, True)
         self.assertEqual((b["state"], before), ("undone", self.everything()), out)
 
+    def test_trash_days_after_power_loss(self):
+        """They count from when the files were deleted, not from the request."""
+        self.put("Photos/a")
+        b = self.delete("Photos/a")
+        b["created"] -= 6 * 86400
+        batches.save(b)
+        states, save = [], batches.save
+        batches.save = lambda b: states.append((b["state"], time.time() - b.get("finished", 0) < 60)) or save(b)
+        try:
+            self.go(b)
+        finally:
+            batches.save = save
+        self.assertEqual(states, [("running", True), ("done", True)])
+
+    def test_hash_after_rename(self):
+        """mergerfs shows the old ctime for a second after a file was moved."""
+        self.put("Photos/a", "hello")
+        f = files.stat_files(self.tree(), ["Photos/a"])["files"][0]
+        digest = hashlib.sha256(b"hello").hexdigest()
+        self.assertEqual(files.hash_file(self.tree(), dict(f, ctime=f["ctime"] - 1), 0, lambda n: None), digest)
+        with self.assertRaises(Refused):
+            files.hash_file(self.tree(), dict(f, mtime=f["mtime"] - 1), 0, lambda n: None)
+
+        def write(n):       # once: the longer file is read on
+            if os.path.getsize(self.disk + "/Photos/a") == 5:
+                with open(self.disk + "/Photos/a", "a") as file:
+                    file.write("!")
+        with self.assertRaises(Refused):
+            files.hash_file(self.tree(), f, 0, write)
+
     def test_for_good(self):
         self.put("Photos/a")
         self.settings({"Photos": "delete"}, more="<trashdays>0</trashdays>")
